@@ -298,9 +298,148 @@ export function buildLounge() {
   danceTrim.userData.loungeSpot = 'dance';
   danceTrim.position.y = 0.011;
   danceTrim.castShadow = false;
-  room.add(new THREE.HemisphereLight(0xb9d4e8, 0x5b4233, 0.65));
-  const fill = new THREE.DirectionalLight(0x9fcbeb, 1.1);
+  // Soft bloom around every practical light, without a post-processing pass.
+  const haloMap = glowTexture();
+  const halo = (x: number, y: number, z: number, size: number, color = 0xffc98a, opacity = 0.5) => {
+    const sprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: haloMap,
+        color,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    sprite.position.set(x, y, z);
+    sprite.scale.setScalar(size);
+    // Light, not furniture: it never blocks a tap or counts as scenery in the way.
+    sprite.raycast = () => {};
+    room.add(sprite);
+  };
+  for (const side of [-1, 1]) {
+    halo(side * 6.8, 2.55, -6.5, 3.4);
+    for (const z of [-3.5, 3.5]) halo(side * 11.3, 2.6, z, 2.2, 0xffc98a, 0.42);
+  }
+  halo(9.2, 2.7, -7.9, 4.6, 0xffb970, 0.3);
+  halo(0, 0.75, -7.9, 3.2, 0x93c5d5, 0.28);
+  room.add(new THREE.HemisphereLight(0xb9d4e8, 0x5b4233, 0.5));
+  const fill = new THREE.DirectionalLight(0x9fcbeb, 0.85);
   fill.position.set(-6, 6, -8);
   room.add(fill);
   return room;
+}
+
+/** A soft round falloff, computed rather than drawn so it also builds without a DOM. */
+function glowTexture() {
+  const size = 64;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const reach = Math.min(1, Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) / (size / 2));
+      const alpha = reach < 0.25 ? 0.9 - (reach / 0.25) * 0.58 : 0.32 * (1 - (reach - 0.25) / 0.75);
+      pixels.set([255, 255, 255, Math.round(alpha * 255)], (y * size + x) * 4);
+    }
+  }
+  const map = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
+/** A night sky that travels with the camera: haze at the horizon, stars, a moon. */
+export function buildSky() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2048;
+  canvas.height = 1024;
+  const ink = canvas.getContext('2d')!;
+  const air = ink.createLinearGradient(0, 0, 0, 1024);
+  air.addColorStop(0, '#050a14');
+  air.addColorStop(0.3, '#0a1626');
+  air.addColorStop(0.47, '#17324a');
+  // The horizon meets the fog colour, so the far floor dissolves into the sky.
+  air.addColorStop(0.5, '#101e2c');
+  air.addColorStop(1, '#101e2c');
+  ink.fillStyle = air;
+  ink.fillRect(0, 0, 2048, 1024);
+  let seed = 11;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 620; i++) {
+    const y = random() ** 1.5 * 470;
+    const size = random() > 0.92 ? 2.4 : 1.2;
+    ink.fillStyle = `rgba(226,236,255,${0.25 + random() * 0.65 * (1 - y / 520)})`;
+    ink.fillRect(random() * 2048, y, size, size);
+  }
+  // Moon over the skyline, up and to the right of the screen wall.
+  const mx = 0.7 * 2048;
+  const my = 0.34 * 1024;
+  const moonGlow = ink.createRadialGradient(mx, my, 10, mx, my, 150);
+  moonGlow.addColorStop(0, 'rgba(214,228,255,0.34)');
+  moonGlow.addColorStop(1, 'rgba(214,228,255,0)');
+  ink.fillStyle = moonGlow;
+  ink.fillRect(mx - 150, my - 150, 300, 300);
+  ink.fillStyle = '#eef2fb';
+  ink.beginPath();
+  ink.arc(mx, my, 26, 0, Math.PI * 2);
+  ink.fill();
+  ink.fillStyle = '#0c1a2c';
+  ink.beginPath();
+  ink.arc(mx + 11, my - 6, 23, 0, Math.PI * 2);
+  ink.fill();
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(48, 40, 24),
+    new THREE.MeshBasicMaterial({ map, side: THREE.BackSide, fog: false, depthWrite: false }),
+  );
+  sky.name = 'night-sky';
+  sky.renderOrder = -10;
+  return sky;
+}
+
+/** The light a card room is built around: a warm pool on the felt, dim beyond it.
+ *  It hangs in open air - nothing is modelled above the table. */
+export function buildTableLight() {
+  const rig = new THREE.Group();
+  rig.name = 'table-light';
+  const spot = new THREE.SpotLight(0xffe4bd, 190, 15, 0.74, 0.78, 1.9);
+  spot.position.set(0, 9.4, 0.6);
+  spot.target.position.set(0, 1, 0);
+  rig.add(spot, spot.target);
+  // Slow dust in the beam. Still when motion is reduced.
+  const count = 90;
+  const positions = new Float32Array(count * 3);
+  let seed = 23;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < count; i++) {
+    const height = 1.5 + random() * 5.5;
+    const spread = 0.5 + (9 - height) * 0.42;
+    const angle = random() * Math.PI * 2;
+    positions.set(
+      [Math.cos(angle) * spread * random() * 1.5, height, Math.sin(angle) * spread * random()],
+      i * 3,
+    );
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const dust = new THREE.Points(
+    geometry,
+    new THREE.PointsMaterial({
+      color: 0xffe8c4,
+      size: 0.035,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  dust.name = 'beam-dust';
+  rig.add(dust);
+  const drift = (time: number) => {
+    dust.rotation.y = time * 0.02;
+    dust.position.y = Math.sin(time * 0.17) * 0.12;
+  };
+  return { rig, drift };
 }

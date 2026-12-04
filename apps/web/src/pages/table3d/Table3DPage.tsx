@@ -13,6 +13,7 @@ import {
   suitOf,
   LOUNGE_DESTINATIONS,
   isLoungeWalkable,
+  loungeSeat,
   seatExit,
   type LoungePoint,
   type CardId,
@@ -43,7 +44,7 @@ import {
   Television,
   Armchair,
   CardsThree,
-  CaretDown,
+  CaretUp,
   Eye,
   EyeSlash,
 } from '@phosphor-icons/react';
@@ -66,8 +67,31 @@ import {
   seatPlacement,
   dealPose,
   orientChair,
+  stackPlacement,
+  markerPlacement,
+  blindSeats,
+  dealIndex,
+  describeAction,
 } from './layout.ts';
-import { buildLounge, createLoungeCutaway } from './scenery.ts';
+import { buildLounge, buildSky, buildTableLight, createLoungeCutaway } from './scenery.ts';
+import {
+  FELT_TOP,
+  TAG_ASPECT,
+  buildCallout,
+  buildChips,
+  buildDeck,
+  buildHoverRing,
+  buildMarker,
+  buildTag,
+  buildTurnPointer,
+  buildTurnRing,
+  makeCard,
+  makeChip,
+  turnProgress,
+  type CardLook,
+} from './props.ts';
+import { buildTable, DECK_SPOT, POT_SPOT } from './tableModel.ts';
+import { attend, PUSH_MS } from './liveliness.ts';
 import { capturePose, blendPose } from './pose.ts';
 import {
   CharacterMotions,
@@ -81,149 +105,31 @@ import { LoungeTV } from './LoungeTV.tsx';
 import { LoungeLocomotion, type TravelPose } from './locomotion.ts';
 import { posture, walkPose } from './rigPose.ts';
 import { isWalkKey, walkDirection, LoungeMoveQueue } from './navigation.ts';
-import { CAMERA_VIEWS, cameraPresetFor, isSeatCamera, type CameraView } from './camera.ts';
+import {
+  CAMERA_LABELS,
+  cameraPresetFor,
+  isSeatCamera,
+  nextCameraView,
+  type CameraView,
+} from './camera.ts';
 import './table3d.css';
 import './glass-widgets.css';
 
-/* ── canvas textures: cards and name tags ───────────────────────────────── */
+/** Something in the world the pointer can act on: tap the thing itself
+ *  instead of hunting for its button (requested by notpritam). */
+type WorldPick =
+  | { kind: 'seat'; seat: number; at: THREE.Vector3 }
+  | { kind: 'walk'; point: LoungePoint; at: THREE.Vector3 }
+  | { kind: 'spot'; spot: keyof typeof LOUNGE_DESTINATIONS; at: THREE.Vector3 }
+  | { kind: 'floor'; point: LoungePoint; at: THREE.Vector3 }
+  | { kind: 'player'; seat: number; name: string; at: THREE.Vector3 }
+  | { kind: 'self'; at: THREE.Vector3 }
+  | { kind: 'cards' }
+  | { kind: 'board' };
+type WorldHint = { label: string; ring?: number } | null;
 
 const SUIT_GLYPHS = ['♣', '♦', '♥', '♠'];
-
-const FELT_TOP = 1.025;
-
-function cardTexture(id: CardId | null): THREE.CanvasTexture {
-  const W = 256;
-  const H = 356;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const x = c.getContext('2d')!;
-  // rounded card silhouette; outside stays transparent
-  x.beginPath();
-  x.roundRect(2, 2, W - 4, H - 4, 26);
-  x.clip();
-  if (id === null) {
-    x.fillStyle = '#5b21b6';
-    x.fillRect(0, 0, W, H);
-    x.strokeStyle = 'rgba(233,213,255,0.55)';
-    x.lineWidth = 8;
-    x.strokeRect(20, 20, W - 40, H - 40);
-    x.strokeRect(38, 38, W - 76, H - 76);
-  } else {
-    x.fillStyle = '#fbfaff';
-    x.fillRect(0, 0, W, H);
-    const suit = suitOf(id);
-    const ink = suit === 1 || suit === 2 ? '#dc2626' : '#0f172a';
-    x.fillStyle = ink;
-    x.textAlign = 'left';
-    x.font = '700 84px system-ui';
-    x.fillText(RANKS[rankOf(id)]!, 20, 92);
-    x.font = '58px system-ui';
-    x.fillText(SUIT_GLYPHS[suit]!, 22, 152);
-    x.font = '150px system-ui';
-    x.textAlign = 'center';
-    x.fillText(SUIT_GLYPHS[suit]!, W / 2 + 20, H - 62);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
-function labelTexture(name: string, sub: string, accent: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 96;
-  const x = c.getContext('2d')!;
-  x.fillStyle = 'rgba(13,31,34,0.92)';
-  x.beginPath();
-  x.roundRect(4, 4, 248, 88, 18);
-  x.fill();
-  x.strokeStyle = accent;
-  x.lineWidth = 3;
-  x.stroke();
-  x.fillStyle = '#f5f3ff';
-  x.font = '700 30px system-ui';
-  x.textAlign = 'center';
-  x.fillText(name.slice(0, 13), 128, 42);
-  x.fillStyle = accent;
-  x.font = '600 26px ui-monospace, monospace';
-  x.fillText(sub, 128, 76);
-  const t = new THREE.CanvasTexture(c);
-  return t;
-}
-
-/** A card resting on the felt: the tilt raises the pivot just enough that
- *  the near edge never clips through the table surface. */
-function makeCard(id: CardId | null, w = 0.55, tilt = 0.14): THREE.Mesh {
-  const h = w * 1.39;
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(w, h),
-    new THREE.MeshBasicMaterial({
-      map: cardTexture(id),
-      transparent: true,
-      side: THREE.FrontSide,
-    }),
-  );
-  if (id !== null) {
-    const back = new THREE.Mesh(
-      mesh.geometry,
-      new THREE.MeshBasicMaterial({ map: cardTexture(null), transparent: true }),
-    );
-    back.rotation.y = Math.PI;
-    back.position.z = -0.002;
-    mesh.add(back);
-  }
-  mesh.userData.cardWidth = w;
-  mesh.rotation.x = -Math.PI / 2 + tilt;
-  mesh.position.y = FELT_TOP + 0.02 + Math.sin(tilt) * (h / 2);
-  return mesh;
-}
-
-/* ── chips ──────────────────────────────────────────────────────────────── */
-
-const CHIP_COLORS = [0x312e81, 0x10b981, 0xf43f5e, 0xfbbf24]; // 100bb..1bb tiers
-
-function chipSplit(amount: number, bb: number): number[] {
-  const unit = Math.max(1, bb);
-  const denoms = [unit * 100, unit * 25, unit * 5, unit];
-  const counts = [0, 0, 0, 0];
-  let rest = amount;
-  denoms.forEach((d, i) => {
-    counts[i] = Math.min(Math.floor(rest / d), 6);
-    rest -= counts[i]! * d;
-  });
-  if (!counts.some((c) => c > 0)) counts[3] = 1;
-  return counts;
-}
-
-function buildChips(amount: number, bb: number, compact = false): THREE.Group {
-  const g = new THREE.Group();
-  const counts = chipSplit(amount, bb);
-  let col = 0;
-  let level = 0;
-  counts.forEach((count, tier) => {
-    if (count === 0) return;
-    for (let i = 0; i < count; i++) {
-      const chip = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.13, 0.13, 0.045, 20),
-        new THREE.MeshStandardMaterial({
-          color: CHIP_COLORS[tier],
-          roughness: 0.35,
-          metalness: 0.2,
-        }),
-      );
-      chip.position.set(compact ? 0 : col * 0.3, 0.03 + (compact ? level++ : i) * 0.05, 0);
-      g.add(chip);
-    }
-    col++;
-  });
-  if (!compact)
-    g.children.forEach((chip) => {
-      chip.position.x -= ((col - 1) * 0.3) / 2;
-    });
-  return g;
-}
+const chips = (amount: number) => amount.toLocaleString('en-US');
 
 /* ── the page ───────────────────────────────────────────────────────────── */
 
@@ -244,6 +150,8 @@ function Table3DView({ table }: { table: TablePresentation }) {
   const { id: roomId } = useParams<{ id: string }>();
   const mountRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLElement>(null);
+  // How much of the view the HUD covers, so a phone can frame the table in what is left.
+  const hudInsetsRef = useRef({ top: 0, bottom: 0 });
   const peekRef = useRef<HTMLDetailsElement>(null);
   const room = useStore((s) => s.room);
   const hand = useStore((s) => s.hand);
@@ -271,7 +179,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
   const [reaction, setReaction] = useState('');
   const reactionTimer = useRef<ReturnType<typeof setTimeout>>();
   const connected = useStore((s) => s.wsConnected);
-  const characterButton = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const activeRoom = room?.room.id === roomId ? room : null;
   const loungePresence = useStore((s) => s.lounge);
   const [exploreOpen, setExploreOpen] = useState(false);
@@ -289,16 +197,15 @@ function Table3DView({ table }: { table: TablePresentation }) {
   const [travelStatus, setTravelStatus] = useState<TravelPose['status']>('seated');
   const [breakDestination, setBreakDestination] = useState<LoungePoint | null>(null);
   const [chooseSeat, setChooseSeat] = useState(false);
-  const [cameraOpen, setCameraOpen] = useState(false);
   const cameraButton = useRef<HTMLButtonElement>(null);
   const [cardsOpen, setCardsOpen] = useState(true);
   const [controlsHidden, setControlsHidden] = useState(false);
   const restoreControlsButton = useRef<HTMLButtonElement>(null);
-  const hideControlsButton = useRef<HTMLButtonElement>(null);
 
   const me = activeRoom?.players.find((p) => p.userId === auth.userId);
   const mySeat = me?.seat ?? null;
   const selectCameraView = (view: CameraView) => {
+    boardFocusRef.current = false;
     setCameraView(view);
     const preset = cameraPresetFor(view, mySeat);
     flyRef.current?.(preset.pos, preset.look);
@@ -322,6 +229,8 @@ function Table3DView({ table }: { table: TablePresentation }) {
       const gap = Number.parseFloat(getComputedStyle(dock).bottom) || 0;
       const clearance = bounds.height ? bounds.height + gap : 0;
       root.style.setProperty('--lounge-dock-clearance', `${Math.ceil(clearance)}px`);
+      const header = root.querySelector('.lounge-header')?.getBoundingClientRect();
+      hudInsetsRef.current = { top: header?.height ? header.bottom : 0, bottom: clearance };
     };
     const observer = new ResizeObserver(measure);
     observer.observe(dock);
@@ -362,25 +271,27 @@ function Table3DView({ table }: { table: TablePresentation }) {
     setPanel(null);
     setEmoteOpen(false);
     setExploreOpen(false);
-    setCameraOpen(false);
     setTargetMenu(null);
     if (myTurn) setCardsOpen(true);
     else if (hand.peekOffers.length > 0)
       peekRef.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }, [needsResponse, myTurn, hand.peekOffers.length, hand.result, hand.abort]);
-  const restoreControls = () => {
-    setControlsHidden(false);
-    requestAnimationFrame(() => hideControlsButton.current?.focus());
-  };
-  const hideControls = () => {
-    if (needsResponse) return;
+  /** One side panel at a time: opening anything closes the rest. */
+  const closePanels = () => {
     setCustomizeOpen(false);
     setPanel(null);
     setEmoteOpen(false);
     setTargetMenu(null);
     setExploreOpen(false);
     setTVOpen(false);
-    setCameraOpen(false);
+  };
+  const restoreControls = () => {
+    setControlsHidden(false);
+    requestAnimationFrame(() => menuButton.current?.focus());
+  };
+  const hideControls = () => {
+    if (needsResponse) return;
+    closePanels();
     setControlsHidden(true);
     requestAnimationFrame(() => restoreControlsButton.current?.focus());
   };
@@ -428,10 +339,16 @@ function Table3DView({ table }: { table: TablePresentation }) {
     } else wsClient.send({ t: 'lounge_return' });
     selectCameraView('Table');
   };
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  // Tap the board or the pot for a closer look; tap again to come back.
+  const boardFocusRef = useRef(false);
   const worldActionsRef = useRef({
     walk: requestWalk,
     tv: () => setTVOpen(true),
     seat: (_seat: number) => {},
+    self: () => {},
+    cards: () => {},
+    board: () => {},
   });
   worldActionsRef.current = {
     walk: (point) => {
@@ -444,6 +361,55 @@ function Table3DView({ table }: { table: TablePresentation }) {
       else if (seat === mySeat) returnToSeat();
       else setChooseSeat(true);
     },
+    self: () => {
+      setCustomizeOpen(true);
+      setPanel(null);
+      setEmoteOpen(false);
+      setTargetMenu(null);
+    },
+    cards: () => table.showLargeCards(),
+    board: () => {
+      if (boardFocusRef.current) {
+        selectCameraView(cameraViewRef.current);
+        return;
+      }
+      boardFocusRef.current = true;
+      const home = mySeat === null ? { x: 0, z: 1 } : loungeSeat(mySeat);
+      const reach = Math.hypot(home.x, home.z);
+      flyRef.current?.([(home.x / reach) * 3.2, 7.4, (home.z / reach) * 3.2], [0, 1, 0]);
+    },
+  };
+  const worldHintRef = useRef<(pick: WorldPick | null) => WorldHint>(() => null);
+  worldHintRef.current = (pick) => {
+    if (!pick || !connected || !me) return null;
+    switch (pick.kind) {
+      case 'seat':
+        if (mySeat === null && !activeRoom?.handActive)
+          return { label: `Sit at seat ${pick.seat + 1}`, ring: 0.62 };
+        return pick.seat === mySeat && away ? { label: 'Return to your seat', ring: 0.62 } : null;
+      case 'walk':
+        return { label: away ? 'Walk to the sofa' : 'Take a break on the sofa', ring: 0.9 };
+      case 'spot':
+        return {
+          label:
+            pick.spot === 'tv'
+              ? 'Watch TV'
+              : pick.spot === 'bar'
+                ? 'Walk to the bar'
+                : 'Hit the dance floor',
+          ring: 1.15,
+        };
+      case 'floor':
+        return away ? { label: '', ring: 0.34 } : null;
+      case 'player':
+        return { label: `${pick.name} · interact`, ring: 0.62 };
+      case 'self':
+        return { label: 'Your character', ring: 0.62 };
+      case 'cards':
+        return { label: 'Enlarge your cards' };
+      case 'board':
+        return { label: boardFocusRef.current ? 'Back to your view' : 'Look closer' };
+    }
   };
   useEffect(() => {
     if (!breakDestination || !connected || !me?.sittingOut || contesting) return;
@@ -475,9 +441,8 @@ function Table3DView({ table }: { table: TablePresentation }) {
       setTargetMenu(null);
       setExploreOpen(false);
       setTVOpen(false);
-      setCameraOpen(false);
       setControlsHidden(false);
-      characterButton.current?.focus();
+      menuButton.current?.focus();
     };
     window.addEventListener('keydown', close);
     return () => {
@@ -609,7 +574,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
     document.addEventListener('visibilitychange', onWorldVisibility);
     renderer.domElement.addEventListener('blur', stopKeys);
 
-    const sun = new THREE.DirectionalLight(0xffe0b3, 2.1);
+    const sun = new THREE.DirectionalLight(0xffe0b3, 1.25);
     sun.position.set(7, 12, 5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -742,103 +707,24 @@ function Table3DView({ table }: { table: TablePresentation }) {
     drawLiveTV();
     let lastTVFrame = 0;
 
-    /* the table: teal wool felt, walnut base, leather rail */
-    const felt = new THREE.Mesh(
-      new THREE.CylinderGeometry(3, 3.15, 0.35, 48),
-      new THREE.MeshStandardMaterial({ color: 0x163e3b, roughness: 0.85 }),
-    );
-    felt.scale.x = 1.55;
-    felt.position.y = 0.85;
-    felt.receiveShadow = true;
-    felt.castShadow = true;
-    scene.add(felt);
-    const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(3.04, 0.14, 12, 80),
-      new THREE.MeshStandardMaterial({ color: 0x382e28, roughness: 0.45, metalness: 0.2 }),
-    );
-    rim.rotation.x = Math.PI / 2;
-    rim.scale.x = 1.55;
-    rim.position.y = 1.03;
-    scene.add(rim);
-    const leg = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.1, 1.5, 0.85, 24),
-      new THREE.MeshStandardMaterial({ color: 0x30251f, roughness: 0.7 }),
-    );
-    leg.scale.x = 1.4;
-    leg.position.y = 0.42;
-    leg.castShadow = true;
-    scene.add(leg);
-
-    // A tailored felt surface: double inlay, a quiet brand mark, and a padded rail.
-    const feltCanvas = document.createElement('canvas');
-    feltCanvas.width = feltCanvas.height = 1024;
-    const feltInk = feltCanvas.getContext('2d')!;
-    feltInk.fillStyle = '#16413d';
-    feltInk.fillRect(0, 0, 1024, 1024);
-    for (const radius of [466, 453]) {
-      feltInk.beginPath();
-      feltInk.arc(512, 512, radius, 0, Math.PI * 2);
-      feltInk.strokeStyle = radius === 466 ? '#817052' : '#497069';
-      feltInk.lineWidth = 2;
-      feltInk.stroke();
-    }
-    feltInk.textAlign = 'center';
-    feltInk.fillStyle = '#73928a';
-    feltInk.font = '600 48px sans-serif';
-    feltInk.fillText('4 A M', 512, 700);
-    feltInk.font = '500 17px sans-serif';
-    feltInk.fillStyle = '#8ca79b';
-    feltInk.fillText('A SEAT AT YOUR TABLE', 512, 734);
-    const feltMap = new THREE.CanvasTexture(feltCanvas);
-    feltMap.colorSpace = THREE.SRGBColorSpace;
-    feltMap.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    const feltSurface = new THREE.Mesh(
-      new THREE.CircleGeometry(2.97, 80),
-      new THREE.MeshStandardMaterial({ map: feltMap, roughness: 0.95 }),
-    );
-    feltSurface.rotation.x = -Math.PI / 2;
-    feltSurface.scale.x = 1.55;
-    feltSurface.position.y = FELT_TOP + 0.003;
-    feltSurface.receiveShadow = true;
-    scene.add(feltSurface);
-    const underglow = new THREE.Mesh(
-      new THREE.TorusGeometry(3.025, 0.022, 8, 80),
-      new THREE.MeshStandardMaterial({
-        color: 0xb99d65,
-        emissive: 0xb99d65,
-        emissiveIntensity: 0.6,
-      }),
-    );
-    underglow.rotation.x = Math.PI / 2;
-    underglow.scale.x = 1.55;
-    underglow.position.y = 0.78;
-    scene.add(underglow);
+    /* the table: speed-cloth felt, padded leather rail, walnut pedestals */
+    const { table: tableModel } = buildTable(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+    scene.add(tableModel);
+    const sky = buildSky();
+    scene.add(sky);
+    const tableLight = buildTableLight();
+    scene.add(tableLight.rig);
 
     /* everything live rebuilds into this group */
     const dynamic = new THREE.Group();
     scene.add(dynamic);
-    const turnRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.62, 0.05, 10, 40),
-      new THREE.MeshStandardMaterial({
-        color: 0xe879f9,
-        emissive: 0xe879f9,
-        emissiveIntensity: 1.6,
-      }),
-    );
-    turnRing.rotation.x = Math.PI / 2;
-    turnRing.visible = false;
+    // Effects that outlive a rebuild: sliding chips, flying pots.
+    const effects = new THREE.Group();
+    scene.add(effects);
+    const turnRing = buildTurnRing();
     scene.add(turnRing);
-    // a bobbing arrow over the head of whoever is up
-    const turnArrow = new THREE.Mesh(
-      new THREE.ConeGeometry(0.22, 0.42, 4),
-      new THREE.MeshStandardMaterial({
-        color: 0xe879f9,
-        emissive: 0xe879f9,
-        emissiveIntensity: 1.8,
-      }),
-    );
-    turnArrow.rotation.x = Math.PI;
-    turnArrow.visible = false;
+    // a bobbing pointer over the head of whoever is up
+    const turnArrow = buildTurnPointer();
     scene.add(turnArrow);
 
     /* fun: pokes, fold slumps, bust-out blasts */
@@ -855,24 +741,79 @@ function Table3DView({ table }: { table: TablePresentation }) {
       mesh: THREE.Mesh;
       t0: number;
       dur: number;
-      baseY: number;
+      base: THREE.Vector3;
       baseRX: number;
+      /** Where the card leaves the deck, in its parent's space. */
+      from: THREE.Vector3;
+      flip: boolean;
     }[] = [];
-    const spawnCard = (mesh: THREE.Mesh, key: string, delayMs: number) => {
+    const deckWorld = new THREE.Vector3(DECK_SPOT.x, FELT_TOP + 0.12, DECK_SPOT.z);
+    // The scene a player walks into is already dealt; only new cards fly.
+    let firstBuild = true;
+    /** Deal a card from the deck to where it already sits. Face-up cards turn
+     *  over as they land; face-down cards skim across the felt. */
+    const spawnCard = (mesh: THREE.Mesh, key: string, delayMs: number, flip = true) => {
       if (!key || seen.has(key)) return;
-      if (motion.matches) {
+      if (motion.matches || firstBuild) {
         seen.add(key);
         return;
       }
+      const dur = flip ? 560 : 420;
       const t0 = dealStarts.get(key) ?? performance.now() + delayMs;
       dealStarts.set(key, t0);
-      if (performance.now() - t0 >= 520) {
+      if (performance.now() - t0 >= dur) {
         seen.add(key);
         dealStarts.delete(key);
         return;
       }
       mesh.visible = false;
-      cardAnims.push({ mesh, t0, dur: 520, baseY: mesh.position.y, baseRX: mesh.rotation.x });
+      mesh.userData.dealing = true;
+      mesh.parent?.updateWorldMatrix(true, false);
+      const from = mesh.parent ? mesh.parent.worldToLocal(deckWorld.clone()) : deckWorld.clone();
+      cardAnims.push({
+        mesh,
+        t0,
+        dur,
+        base: mesh.position.clone(),
+        baseRX: mesh.rotation.x,
+        from,
+        flip,
+      });
+    };
+    const cardLook = (): CardLook => {
+      const { cardBack, fourColor } = useStore.getState().prefs;
+      return { back: cardBack, fourColor };
+    };
+
+    // Your own cards prop themselves up toward wherever you are looking from.
+    let myCardTilt = 0;
+
+    /* chips move like chips: bets slide out, streets sweep in, pots are pushed */
+    const chipSlides = new Map<number, { t0: number; from: THREE.Vector3 }>();
+    const pushedAt = new Map<number, number>();
+    const lastCommitted = new Map<number, number>();
+    let lastHandId: string | null = null;
+    let paidHand: string | null = null;
+    const flights: {
+      object: THREE.Object3D;
+      from: THREE.Vector3;
+      to: THREE.Vector3;
+      t0: number;
+      dur: number;
+      arc: number;
+    }[] = [];
+    const launch = (
+      object: THREE.Object3D,
+      from: THREE.Vector3,
+      to: THREE.Vector3,
+      dur: number,
+      delay = 0,
+      arc = 0.18,
+    ) => {
+      object.position.copy(from);
+      object.visible = delay === 0;
+      effects.add(object);
+      flights.push({ object, from, to, t0: performance.now() + delay, dur, arc });
     };
 
     const particles: { pts: THREE.Points; vel: Float32Array; t0: number; dur: number }[] = [];
@@ -903,10 +844,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
     };
 
     const powSprite = (at: THREE.Vector3) => {
-      const sp = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: labelTexture('POW!', '', '#fbbf24'), transparent: true }),
-      );
-      sp.scale.set(1.3, 0.5, 1);
+      const sp = buildCallout('POW!', '#fbbf24');
       sp.position.copy(at).add(new THREE.Vector3(0, 1.9, 0));
       scene.add(sp);
       renderRequested = true;
@@ -914,7 +852,6 @@ function Table3DView({ table }: { table: TablePresentation }) {
         timeouts.delete(timeout);
         scene.remove(sp);
         renderRequested = true;
-        sp.material.map?.dispose();
         sp.material.dispose();
       }, 900);
       timeouts.add(timeout);
@@ -935,34 +872,27 @@ function Table3DView({ table }: { table: TablePresentation }) {
     };
     window.addEventListener('4am-poke', onPoke);
 
-    const emoteSprite = (at: THREE.Vector3, text: string) => {
-      const sc = document.createElement('canvas');
-      sc.width = 128;
-      sc.height = 128;
-      const sx = sc.getContext('2d')!;
-      sx.font = '92px system-ui';
-      sx.textAlign = 'center';
-      sx.fillText(text, 64, 96);
-      const tex = new THREE.CanvasTexture(sc);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
-      sp.scale.set(0.9, 0.9, 1);
-      sp.position.copy(at).add(new THREE.Vector3(0, 2.3, 0));
+    /** Text that lifts off a character and fades: an emoji, or chips won. */
+    const emoteSprite = (at: THREE.Vector3, text: string, color?: string) => {
+      const sp = buildCallout(text, color, !!color);
+      if (!color) sp.scale.set(1.5, 0.63, 1);
+      const base = at.y + (color ? 3.3 : 2.5);
+      sp.position.set(at.x, base, at.z);
       scene.add(sp);
       renderRequested = true;
       const born = performance.now();
+      const life = color ? 2200 : 1400;
       const rise = () => {
-        const lifeP = (performance.now() - born) / 1400;
+        const lifeP = (performance.now() - born) / life;
         if (lifeP >= 1) {
           scene.remove(sp);
           renderRequested = true;
-          tex.dispose();
           sp.material.dispose();
           return;
         }
         if (!motion.matches) {
-          sp.position.y = at.y + 2.3 + lifeP * 0.6;
-          sp.material.opacity = 1 - lifeP;
+          sp.position.y = base + lifeP * 0.6;
+          sp.material.opacity = Math.min(1, (1 - lifeP) * 2.2);
         }
         nextFrame(rise);
       };
@@ -1021,14 +951,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
           ink.fillText(d.kind === 'slap' ? '✋' : '💨', 64, 98);
           const chip =
             d.kind === 'chip'
-              ? new THREE.Mesh(
-                  new THREE.CylinderGeometry(0.13, 0.13, 0.05, 16),
-                  new THREE.MeshStandardMaterial({
-                    color: 0xfbbf24,
-                    metalness: 0.45,
-                    roughness: 0.3,
-                  }),
-                )
+              ? makeChip(3)
               : new THREE.Sprite(
                   new THREE.SpriteMaterial({
                     map: new THREE.CanvasTexture(icon),
@@ -1090,58 +1013,133 @@ function Table3DView({ table }: { table: TablePresentation }) {
       stopKeys();
       downAt = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     };
-    const onUp = (e: PointerEvent) => {
-      if (!downAt || downAt.pointerId !== e.pointerId) return;
-      const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
-      downAt = null;
-      if (moved > 6) return;
+    const pickWorld = (clientX: number, clientY: number): WorldPick | null => {
       const rect = renderer.domElement.getBoundingClientRect();
       const ndc = new THREE.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1,
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1,
       );
       ray.setFromCamera(ndc, camera);
-      const hits = ray.intersectObjects([dynamic, felt, rim, feltSurface, lounge], true);
+      const hits = ray.intersectObjects([dynamic, tableModel, lounge], true);
+      const ground = (point: LoungePoint) => new THREE.Vector3(point.x, 0, point.z);
       for (const hit of hits) {
         let visible = true;
         for (let ancestor: THREE.Object3D | null = hit.object; ancestor; ancestor = ancestor.parent)
           if (!ancestor.visible) visible = false;
-        if (!visible) continue;
+        if (!visible || hit.object.name === 'card-shade') continue;
         let o: THREE.Object3D | null = hit.object;
         while (o) {
-          if (o.userData.chooseSeat !== undefined) {
-            worldActionsRef.current.seat(o.userData.chooseSeat);
-            return;
+          const data = o.userData;
+          if (data.myCards) return { kind: 'cards' };
+          if (data.boardCard || data.potInfo) return { kind: 'board' };
+          if (data.selfChar) return { kind: 'self', at: o.position.clone().setY(0) };
+          if (data.chooseSeat !== undefined)
+            return {
+              kind: 'seat',
+              seat: data.chooseSeat as number,
+              at: o.position.clone().setY(0),
+            };
+          if (data.loungePoint)
+            return { kind: 'walk', point: data.loungePoint, at: ground(data.loungePoint) };
+          if (data.loungeSpot) {
+            const spot = data.loungeSpot as keyof typeof LOUNGE_DESTINATIONS;
+            return { kind: 'spot', spot, at: ground(LOUNGE_DESTINATIONS[spot]) };
           }
-          if (o.userData.loungePoint) {
-            worldActionsRef.current.walk(o.userData.loungePoint);
-            return;
-          }
-          if (o.userData.loungeSpot) {
-            const spot = o.userData.loungeSpot as keyof typeof LOUNGE_DESTINATIONS;
-            if (spot === 'tv') worldActionsRef.current.tv();
-            if (LOUNGE_DESTINATIONS[spot]) worldActionsRef.current.walk(LOUNGE_DESTINATIONS[spot]);
-            return;
-          }
-          if (o.userData.walkFloor) {
-            worldActionsRef.current.walk({ x: hit.point.x, z: hit.point.z });
-            return;
-          }
-          if (o.userData.pokeSeat !== undefined) {
-            targetMenuRef.current({
-              seat: o.userData.pokeSeat as number,
-              name: (o.userData.pokeName as string) ?? 'player',
-              x: e.clientX,
-              y: e.clientY,
-            });
-            return;
+          if (data.walkFloor)
+            return {
+              kind: 'floor',
+              point: { x: hit.point.x, z: hit.point.z },
+              at: hit.point.clone().setY(0),
+            };
+          if (data.pokeSeat !== undefined) {
+            const seat = data.pokeSeat as number;
+            return {
+              kind: 'player',
+              seat,
+              name: (data.pokeName as string) ?? 'player',
+              at: (charBySeat.get(seat)?.position ?? hit.point).clone().setY(0),
+            };
           }
           o = o.parent;
         }
         // Cards and the table surface block picking a player behind them.
         if (hit.object instanceof THREE.Mesh) break;
       }
-      targetMenuRef.current(null as never);
+      return null;
+    };
+    const hoverRing = buildHoverRing();
+    scene.add(hoverRing);
+    let hoverAt: { x: number; y: number } | null = null;
+    let hoverChanged = false;
+    const clearHover = () => {
+      hoverAt = null;
+      if (hoverRing.visible) renderRequested = true;
+      hoverRing.visible = false;
+      renderer.domElement.style.cursor = '';
+      if (tooltipRef.current) tooltipRef.current.hidden = true;
+    };
+    const applyHover = () => {
+      hoverChanged = false;
+      if (!hoverAt) return;
+      const pick = pickWorld(hoverAt.x, hoverAt.y);
+      const hint = worldHintRef.current(pick);
+      if (!pick || !hint) {
+        const at = hoverAt;
+        clearHover();
+        hoverAt = at;
+        return;
+      }
+      renderer.domElement.style.cursor = 'pointer';
+      const at = 'at' in pick ? pick.at : null;
+      hoverRing.visible = !!at && !!hint.ring;
+      if (at && hint.ring) {
+        hoverRing.position.set(at.x, 0.035, at.z);
+        hoverRing.scale.setScalar(hint.ring);
+      }
+      renderRequested = true;
+      const tip = tooltipRef.current;
+      if (tip) {
+        tip.hidden = !hint.label;
+        tip.textContent = hint.label;
+        const bounds = mount.getBoundingClientRect();
+        tip.style.transform = `translate(${Math.min(hoverAt.x - bounds.left + 16, bounds.width - 190)}px, ${
+          hoverAt.y - bounds.top + 20
+        }px)`;
+      }
+    };
+    const onMove = (e: PointerEvent) => {
+      // Hover is a mouse affordance; touch gets the same targets by tapping.
+      if (e.pointerType !== 'mouse' || e.buttons) {
+        if (hoverAt) clearHover();
+        return;
+      }
+      hoverAt = { x: e.clientX, y: e.clientY };
+      hoverChanged = true;
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!downAt || downAt.pointerId !== e.pointerId) return;
+      const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
+      downAt = null;
+      if (moved > 6) return;
+      const pick = pickWorld(e.clientX, e.clientY);
+      const actions = worldActionsRef.current;
+      if (pick?.kind !== 'player') targetMenuRef.current(null as never);
+      if (!pick) return;
+      if (pick.kind === 'seat') actions.seat(pick.seat);
+      else if (pick.kind === 'walk' || pick.kind === 'floor') actions.walk(pick.point);
+      else if (pick.kind === 'spot') {
+        if (pick.spot === 'tv') actions.tv();
+        actions.walk(LOUNGE_DESTINATIONS[pick.spot]);
+      } else if (pick.kind === 'player')
+        targetMenuRef.current({ seat: pick.seat, name: pick.name, x: e.clientX, y: e.clientY });
+      else if (pick.kind === 'self') actions.self();
+      else if (pick.kind === 'cards') actions.cards();
+      else actions.board();
+      hoverChanged = true;
+    };
+    // Double-click empty space to snap back to the chosen view.
+    const onDouble = (e: MouseEvent) => {
+      if (!pickWorld(e.clientX, e.clientY)) fly(cameraPreset.pos, cameraPreset.look);
     };
     const onCancel = () => {
       downAt = null;
@@ -1149,6 +1147,9 @@ function Table3DView({ table }: { table: TablePresentation }) {
     renderer.domElement.addEventListener('pointercancel', onCancel);
     renderer.domElement.addEventListener('pointerdown', onDown);
     renderer.domElement.addEventListener('pointerup', onUp);
+    renderer.domElement.addEventListener('pointermove', onMove);
+    renderer.domElement.addEventListener('pointerleave', clearHover);
+    renderer.domElement.addEventListener('dblclick', onDouble);
 
     const disposeDeep = disposeObject;
 
@@ -1174,6 +1175,18 @@ function Table3DView({ table }: { table: TablePresentation }) {
       const h = st.hand;
       const betting = h.betting;
       const myId = st.auth.userId;
+      const look = cardLook();
+      const builtAt = performance.now();
+      if (h.handId !== lastHandId) {
+        lastCommitted.clear();
+        chipSlides.clear();
+        lastHandId = h.handId;
+      }
+      const handSeats = h.seats.map((x) => x.seat);
+      const blinds = blindSeats(h.buttonSeat, handSeats);
+      const handOnTable = h.handId !== null && !h.abort;
+      const feltPoint = (spot: { x: number; z: number }) =>
+        new THREE.Vector3(spot.x, FELT_TOP + 0.005, spot.z);
 
       const order = r.players.filter((p) => p.seat !== null || p.connected);
       const oldOwners = new Map([...charBySeat].map(([key, char]) => [key, char.userData.userId]));
@@ -1236,6 +1249,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
         char.userData.physicalSeat = p.seat;
         delete char.userData.pokeSeat;
         delete char.userData.pokeName;
+        char.userData.selfChar = p.userId === myId;
         if (p.userId !== myId) {
           char.userData.pokeSeat = key;
           char.userData.pokeName = p.displayName;
@@ -1252,19 +1266,15 @@ function Table3DView({ table }: { table: TablePresentation }) {
           dynamic.add(chair);
         }
         if (p.seat === null) {
-          const label = new THREE.Sprite(
-            new THREE.SpriteMaterial({
-              map: labelTexture(p.displayName, 'In the lounge', '#bed6d0'),
-              transparent: true,
-            }),
-          );
-          label.userData.screenLabel = true;
-          label.userData.hideOverhead = true;
-          label.userData.followActor = key;
-          label.userData.pokeSeat = key;
-          label.userData.pokeName = p.displayName;
-          label.scale.set(1.35, 0.51, 1);
-          dynamic.add(label);
+          if (p.userId !== myId) {
+            const label = buildTag({ name: p.displayName, detail: 'In the lounge', tone: 'muted' });
+            label.userData.screenLabel = true;
+            label.userData.hideOverhead = true;
+            label.userData.followActor = key;
+            label.userData.pokeSeat = key;
+            label.userData.pokeName = p.displayName;
+            dynamic.add(label);
+          }
           return;
         }
 
@@ -1288,6 +1298,8 @@ function Table3DView({ table }: { table: TablePresentation }) {
             });
             play('fanfare');
             burst(new THREE.Vector3(px, 1.6, pz), 0xfbbf24, 80, 3, 4);
+            if (!firstBuild)
+              emoteSprite(new THREE.Vector3(px, 0, pz), `+${chips(winDelta)}`, '#5ee0a5');
           }
         }
         // busting out fires the player's chosen blast
@@ -1308,50 +1320,100 @@ function Table3DView({ table }: { table: TablePresentation }) {
         const isToAct = betting?.toAct === p.seat && h.handId !== null && !h.result && !h.abort;
         if (isToAct) {
           turnRing.visible = true;
-          turnRing.position.set(px, 0.06, pz);
-          turnArrow.visible = p.userId !== myId;
+          turnRing.position.set(px, 0.03, pz);
+          turnRing.userData.seat = key;
           turnArrow.userData.active = p.userId !== myId;
-          turnArrow.position.set(px, 3.25, pz);
+          turnArrow.userData.seat = key;
         }
-        if (!betting || betting.toAct === null || h.result || h.abort) turnArrow.visible = false;
 
         const stackShown = engine && !h.result ? engine.stack : p.stack;
+        const winnings = h.result?.deltas.find((x) => x.seat === p.seat)?.delta ?? 0;
         if (p.userId !== myId) {
-          const label = new THREE.Sprite(
-            new THREE.SpriteMaterial({
-              map: labelTexture(
-                p.userId === myId ? 'You' : p.displayName,
-                String(stackShown),
-                isToAct ? '#eccf88' : '#bed6d0',
-              ),
-              transparent: true,
-            }),
-          );
+          const label = buildTag({
+            name: p.displayName,
+            detail: chips(stackShown),
+            status:
+              winnings > 0
+                ? `+${chips(winnings)}`
+                : p.sittingOut
+                  ? 'Away'
+                  : !p.connected
+                    ? 'Reconnecting'
+                    : folded
+                      ? 'Folded'
+                      : engine?.allIn && inHand
+                        ? 'All-in'
+                        : inHand && !h.result
+                          ? describeAction(h.lastActions[p.seat!])
+                          : undefined,
+            tone:
+              winnings > 0
+                ? 'win'
+                : isToAct
+                  ? 'turn'
+                  : folded || p.sittingOut || !p.connected
+                    ? 'muted'
+                    : 'idle',
+          });
           label.userData.hideOverhead = true;
           label.userData.screenLabel = true;
           label.userData.pokeSeat = key;
           label.userData.followActor = key;
           label.userData.pokeName = p.displayName;
-          label.scale.set(1.35, 0.51, 1);
-          label.position.set(px, 2.65, pz);
+          label.position.set(px, 2.8, pz);
           dynamic.add(label);
         }
 
-        // this street's chips slide toward the middle
+        // This street's bet slides out from the player. When the street closes,
+        // it is swept into the pot.
         const committed = engine?.committed ?? 0;
+        const before = lastCommitted.get(p.seat!) ?? 0;
+        const mine = p.userId === myId;
+        const placement = committedChipPlacement(p.seat!);
+        const betSpot = new THREE.Vector3(placement.x, FELT_TOP + 0.005, placement.z);
+        if (mine) {
+          // A compact personal stack fits between the larger private cards and
+          // the board without spreading into the next player's card place.
+          betSpot.x *= 0.84;
+          betSpot.z *= 0.84;
+        }
         if (committed > 0) {
-          const chips = buildChips(committed, r.room.bb, p.userId === myId);
-          const placement = committedChipPlacement(p.seat!);
-          chips.position.set(placement.x, 1.03, placement.z);
-          chips.rotation.y = placement.yaw;
-          if (p.userId === myId) {
-            // A compact personal stack fits between the larger private cards and
-            // the board without spreading into the next player's card place.
-            chips.scale.set(0.75, 0.5, 0.75);
-            chips.position.x *= 0.84;
-            chips.position.z *= 0.84;
+          const pile = buildChips(committed, r.room.bb, mine);
+          pile.position.copy(betSpot);
+          pile.rotation.y = placement.yaw;
+          if (mine) pile.scale.set(0.75, 0.5, 0.75);
+          pile.userData.slideSeat = p.seat;
+          pile.userData.rest = betSpot.clone();
+          if (committed > before && !firstBuild && !motion.matches) {
+            // The arm goes out first; the chips leave the hand a beat later.
+            pushedAt.set(key, builtAt);
+            chipSlides.set(p.seat!, {
+              t0: builtAt + 130,
+              from: feltPoint(stackPlacement(p.seat!)),
+            });
           }
-          dynamic.add(chips);
+          dynamic.add(pile);
+        } else if (before > 0 && !firstBuild && !motion.matches) {
+          const swept = buildChips(before, r.room.bb, true);
+          swept.scale.setScalar(0.74);
+          launch(swept, betSpot, feltPoint(POT_SPOT), 460, 0, 0.1);
+        }
+        lastCommitted.set(p.seat!, committed);
+
+        if (handOnTable && inHand) {
+          const kinds = [
+            h.buttonSeat === p.seat && 'D',
+            blinds.sb === p.seat && h.buttonSeat !== p.seat && 'SB',
+            blinds.bb === p.seat && 'BB',
+          ].filter(Boolean) as ('D' | 'SB' | 'BB')[];
+          for (const kind of kinds) {
+            const marker = buildMarker(kind);
+            const spot = markerPlacement(p.seat!, kind);
+            marker.position.x = spot.x;
+            marker.position.z = spot.z;
+            marker.rotation.y = Math.atan2(spot.x, spot.z);
+            dynamic.add(marker);
+          }
         }
 
         // Opponents' cards rest at their place on the felt. Only publicly revealed
@@ -1359,16 +1421,25 @@ function Table3DView({ table }: { table: TablePresentation }) {
         const publicCards = publicCardsBySeat(h)[p.seat!];
         if (p.userId !== myId && ((inHand && !folded) || publicCards)) {
           const pair = new THREE.Group();
-          for (let ci = 0; ci < 2; ci++) {
-            const card = makeCard(publicCards?.[ci] ?? null, 0.36, 0);
-            card.name = `player-card-${p.seat}-${ci}`;
-            card.position.x = (ci - 0.5) * 0.41;
-            pair.add(card);
-          }
           const cards = opponentCardPlacement(p.seat!);
           pair.position.set(cards.x, 0, cards.z);
           pair.rotation.y = cards.yaw;
           dynamic.add(pair);
+          const turn = dealIndex(p.seat!, h.buttonSeat, handSeats);
+          for (let ci = 0; ci < 2; ci++) {
+            const card = makeCard(publicCards?.[ci] ?? null, look, 0.36, 0);
+            card.name = `player-card-${p.seat}-${ci}`;
+            card.position.x = (ci - 0.5) * 0.41;
+            pair.add(card);
+            // Dealt round the table, one card each, then again.
+            if (!publicCards)
+              spawnCard(
+                card,
+                h.handId ? `${h.handId}:deal:${p.seat}:${ci}` : '',
+                (turn + ci * handSeats.length) * 85,
+                false,
+              );
+          }
         }
       });
 
@@ -1385,8 +1456,9 @@ function Table3DView({ table }: { table: TablePresentation }) {
 
       /* board and my cards */
       h.board.forEach((cardId, i) => {
-        const cardMesh = makeCard(cardId, 0.62, 0);
+        const cardMesh = makeCard(cardId, look, 0.62, 0);
         cardMesh.name = `community-card-1-${i}`;
+        cardMesh.userData.boardCard = true;
         const placement = boardPlacement(i, false, h.board2.length > 0);
         cardMesh.position.x = placement.x;
         cardMesh.position.z = placement.z;
@@ -1400,8 +1472,9 @@ function Table3DView({ table }: { table: TablePresentation }) {
       });
       // run it twice: the second board sits one row behind the first
       h.board2.forEach((cardId, i) => {
-        const cardMesh = makeCard(cardId, 0.62, 0);
+        const cardMesh = makeCard(cardId, look, 0.62, 0);
         cardMesh.name = `community-card-2-${i}`;
+        cardMesh.userData.boardCard = true;
         const placement = boardPlacement(i, true, true);
         cardMesh.position.x = placement.x;
         cardMesh.position.z = placement.z;
@@ -1414,37 +1487,67 @@ function Table3DView({ table }: { table: TablePresentation }) {
         const pair = new THREE.Group();
         pair.position.set(place.x, 0, place.z);
         pair.rotation.y = place.yaw;
+        pair.userData.myCards = true;
+        dynamic.add(pair);
+        const turn = dealIndex(mySeatNow, h.buttonSeat, handSeats);
         h.myCards.forEach((cardId, i) => {
-          const mine = makeCard(cardId, 0.62, 0);
+          const mine = makeCard(cardId, look, 0.62, 0);
           mine.name = `private-card-${i}`;
           mine.position.x = (i - 0.5) * 0.69;
           pair.add(mine);
-          spawnCard(mine, `${h.handId}:mine:${i}`, i * 140);
+          spawnCard(mine, `${h.handId}:mine:${i}`, (turn + i * handSeats.length) * 85);
         });
-        dynamic.add(pair);
       }
 
-      /* the pot as a pile */
+      /* the pot: chips already swept in, under a label with the whole amount */
       const pot = betting ? betting.seats.reduce((sum, x) => sum + x.total, 0) : 0;
-      if (pot > 0) {
-        const pile = buildChips(pot, r.room.bb);
-        pile.position.set(2.26, 1.03, 0);
-        pile.scale.setScalar(0.6);
-        dynamic.add(pile);
-        const potLabel = new THREE.Sprite(
-          new THREE.SpriteMaterial({
-            map: labelTexture('POT', String(pot), '#e879f9'),
-            transparent: true,
-          }),
-        );
+      const potSpot = feltPoint(POT_SPOT);
+      if (pot > 0 && !h.result && !h.abort) {
+        const inFront = betting!.seats.reduce((sum, x) => sum + x.committed, 0);
+        if (pot - inFront > 0) {
+          const pile = buildChips(pot - inFront, r.room.bb);
+          pile.name = 'pot-chips';
+          pile.position.copy(potSpot);
+          pile.scale.setScalar(0.82);
+          pile.userData.potInfo = true;
+          dynamic.add(pile);
+        }
+        const potLabel = buildTag({ name: 'Pot', detail: chips(pot), tone: 'pot' });
+        potLabel.name = 'pot-label';
         potLabel.userData.hideOverhead = true;
-        potLabel.scale.set(1.5, 0.56, 1);
-        potLabel.position.set(2.26, 1.85, 0);
+        potLabel.userData.screenLabel = 0.8;
+        potLabel.userData.potInfo = true;
+        potLabel.position.set(POT_SPOT.x, 1.62, POT_SPOT.z);
         dynamic.add(potLabel);
       }
+      // The pot is pushed to whoever won it.
+      if (h.result && h.handId && paidHand !== h.handId) {
+        paidHand = h.handId;
+        if (!firstBuild && !motion.matches)
+          h.result.deltas
+            .filter((x) => x.delta > 0)
+            .forEach((winner, i) => {
+              const prize = buildChips(winner.delta, r.room.bb);
+              prize.scale.setScalar(0.82);
+              launch(
+                prize,
+                potSpot,
+                feltPoint(stackPlacement(winner.seat)),
+                820,
+                350 + i * 160,
+                0.5,
+              );
+            });
+      }
+      const deck = buildDeck(look);
+      deck.position.set(DECK_SPOT.x, 0, DECK_SPOT.z);
+      dynamic.add(deck);
       dynamic.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = true;
+        const flat =
+          o.userData.cardWidth !== undefined || o.parent?.userData.cardWidth !== undefined;
+        if ((o as THREE.Mesh).isMesh && !flat) (o as THREE.Mesh).castShadow = true;
       });
+      firstBuild = false;
     };
 
     const unsub = useStore.subscribe((state, previous) => {
@@ -1467,7 +1570,9 @@ function Table3DView({ table }: { table: TablePresentation }) {
         state.room?.players !== previous.room?.players ||
         state.room?.handActive !== previous.room?.handActive ||
         state.hand !== previous.hand ||
-        state.auth.userId !== previous.auth.userId
+        state.auth.userId !== previous.auth.userId ||
+        state.prefs.cardBack !== previous.prefs.cardBack ||
+        state.prefs.fourColor !== previous.prefs.fourColor
       )
         dirty = true;
     });
@@ -1480,13 +1585,35 @@ function Table3DView({ table }: { table: TablePresentation }) {
       renderRequested = true;
       camera.aspect = w / hgt;
       camera.updateProjectionMatrix();
+      frameApplied = Number.NaN;
       fly(cameraPreset.pos, cameraPreset.look);
+    };
+    // Portrait: the dock covers the lower part of the screen, so shift the picture up
+    // into the clear area instead of leaving the table behind the buttons.
+    let frameShift = 0;
+    let frameApplied = 0;
+    const frameTable = (dt: number) => {
+      const insets = hudInsetsRef.current;
+      const want = camera.aspect < 0.8 ? (insets.bottom - insets.top) / 2 : 0;
+      frameShift = motion.matches
+        ? want
+        : THREE.MathUtils.lerp(frameShift, want, 1 - Math.exp(-6 * dt));
+      if (Math.abs(want - frameShift) < 0.5) frameShift = want;
+      const shift = Math.round(frameShift);
+      if (shift === frameApplied) return false;
+      frameApplied = shift;
+      const w = mount.clientWidth;
+      const hgt = mount.clientHeight;
+      if (shift === 0) camera.clearViewOffset();
+      else camera.setViewOffset(w, hgt, 0, shift, w, hgt);
+      return true;
     };
     size();
     const ro = new ResizeObserver(size);
     ro.observe(mount);
 
     let raf = 0;
+    const tagProbe = new THREE.Vector3();
     const clock = new THREE.Clock();
     let previousReducedMotion = motion.matches;
     const loop = () => {
@@ -1496,16 +1623,30 @@ function Table3DView({ table }: { table: TablePresentation }) {
       if (dirty) rebuild();
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = motion.matches ? 0 : clock.elapsedTime;
-      if (turnRing.visible) {
-        const pulse = 1 + Math.sin(t * 5) * 0.12;
-        turnRing.scale.set(pulse, pulse, 1);
-        (turnRing.material as THREE.MeshStandardMaterial).emissiveIntensity =
-          1.2 + Math.sin(t * 5) * 0.7;
-        turnArrow.position.y = 3.25 + Math.sin(t * 4) * 0.14;
-        turnArrow.rotation.y = t * 2;
-      }
-
       const nowMs = performance.now();
+      if (turnRing.visible) {
+        // The ring under the player to act drains with their clock and turns
+        // red for the last ten seconds.
+        const live = useStore.getState();
+        const left = live.hand.deadline === null ? Infinity : live.hand.deadline - Date.now();
+        const uniforms = (turnRing.material as THREE.ShaderMaterial).uniforms;
+        uniforms.progress!.value = turnProgress(
+          live.hand.deadline,
+          live.room?.room.actionTimeoutMs ?? null,
+          Date.now(),
+        );
+        uniforms.pulse!.value = 0.5 + Math.sin(t * (left < 10_000 ? 9 : 3.5)) * 0.5;
+        (uniforms.tint!.value as THREE.Color).set(left < 10_000 ? 0xff6b5e : 0xf1cf7c);
+        const actor = charBySeat.get(turnRing.userData.seat as number);
+        if (actor) {
+          turnRing.position.set(actor.position.x, 0.03, actor.position.z);
+          turnArrow.position.set(actor.position.x, 3.42 + Math.sin(t * 4) * 0.07, actor.position.z);
+        }
+      }
+      sky.position.copy(camera.position);
+      tableLight.drift(t);
+      if (hoverChanged || (hoverAt && wasDirty)) applyHover();
+
       if (!keyboardAccessRef.current.maySend) clearNavigation();
       else if (walkKeys.size && (!keyboardAccessRef.current.enabled || keyboardBlocked()))
         stopKeys();
@@ -1553,6 +1694,23 @@ function Table3DView({ table }: { table: TablePresentation }) {
         posture(char, pose.sitting);
         if (pose.status === 'walking') walkPose(char, pose.distance, motion.matches);
         const moving = !['seated', 'standing'].includes(pose.status);
+        if (pose.sitting > 0.9 && !moving && !motion.matches) {
+          const onClock = turnRing.visible ? (turnRing.userData.seat as number) : undefined;
+          const actor =
+            onClock === undefined || onClock === key ? undefined : charBySeat.get(onClock);
+          const pushed = pushedAt.get(key);
+          attend(
+            char,
+            {
+              focus: actor ? { x: actor.position.x, z: actor.position.z } : undefined,
+              thinking: onClock === key,
+              pushedAt: pushed !== undefined && nowMs - pushed < PUSH_MS ? pushed : undefined,
+            },
+            nowMs,
+            dt,
+            t,
+          );
+        }
         travelling ||= moving;
         motions.layer(char, key, nowMs, motion.matches, moving);
         homeBySeat.set(key, new THREE.Vector3(pose.x, 0, pose.z));
@@ -1596,17 +1754,46 @@ function Table3DView({ table }: { table: TablePresentation }) {
           ca.mesh.visible = false;
           continue;
         }
+        const shade = ca.mesh.userData.shade as THREE.Mesh | undefined;
         if (cp >= 1 || motion.matches || !ca.mesh.parent) {
           ca.mesh.visible = true;
-          ca.mesh.position.y = ca.baseY;
-          ca.mesh.rotation.x = ca.baseRX;
+          ca.mesh.position.copy(ca.base);
+          ca.mesh.rotation.set(ca.baseRX, 0, 0);
+          if (shade) shade.visible = true;
+          ca.mesh.userData.dealing = false;
+          ca.mesh.userData.settledAt = nowMs;
           cardAnims.splice(i, 1);
           continue;
         }
         ca.mesh.visible = true;
-        const pose = dealPose(ca.mesh.userData.cardWidth as number, cp);
-        ca.mesh.position.y = ca.baseY + pose.lift;
-        ca.mesh.rotation.x = ca.baseRX + pose.angle;
+        if (shade) shade.visible = false;
+        // Leave the deck fast, settle gently.
+        const travel = 1 - (1 - cp) ** 3;
+        ca.mesh.position.lerpVectors(ca.from, ca.base, travel);
+        if (ca.flip) {
+          const pose = dealPose(ca.mesh.userData.cardWidth as number, cp);
+          ca.mesh.position.y = ca.base.y + pose.lift;
+          ca.mesh.rotation.x = ca.baseRX + pose.angle;
+        } else {
+          ca.mesh.position.y = ca.base.y + Math.sin(Math.PI * cp) * 0.16;
+          ca.mesh.rotation.z = (1 - travel) * 2.2;
+        }
+      }
+      for (let i = flights.length - 1; i >= 0; i--) {
+        const flight = flights[i]!;
+        const fp = (nowMs - flight.t0) / flight.dur;
+        if (fp < 0 && !motion.matches) continue;
+        if (fp >= 1 || motion.matches) {
+          effects.remove(flight.object);
+          disposeDeep(flight.object);
+          flights.splice(i, 1);
+          renderRequested = true;
+          continue;
+        }
+        flight.object.visible = true;
+        const eased = fp * fp * (3 - 2 * fp);
+        flight.object.position.lerpVectors(flight.from, flight.to, eased);
+        flight.object.position.y += Math.sin(Math.PI * fp) * flight.arc;
       }
       for (const anim of motions.active.values()) {
         const home = homeBySeat.get(anim.seat);
@@ -1659,24 +1846,73 @@ function Table3DView({ table }: { table: TablePresentation }) {
       }
       if (motionWasActive || previousReducedMotion !== motion.matches)
         renderer.shadowMap.needsUpdate = true;
-      const cameraChanged = controls.update();
+      const reframed = frameTable(dt);
+      const cameraChanged = controls.update() || reframed;
       if ((cameraChanged || renderRequested) && updateCutaway(camera.position, controls.target))
         renderer.shadowMap.needsUpdate = true;
       const overhead = camera.position.clone().sub(controls.target).normalize().y > 0.9;
+      // Tags stay readable from across the room without ballooning up close.
+      const narrow = mount.clientWidth < 700;
+      const tagMin = narrow ? 80 : 104;
+      const tagMax = narrow ? 112 : 134;
+      const pixelScale =
+        (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / mount.clientHeight;
       dynamic.traverse((object) => {
         if (object.userData.followActor !== undefined) {
           const actor = charBySeat.get(object.userData.followActor);
-          if (actor) object.position.copy(actor.position).add(new THREE.Vector3(0, 2.65, 0));
+          if (actor) object.position.set(actor.position.x, 2.8, actor.position.z);
         }
         if (object.userData.hideOverhead) object.visible = !overhead;
         if (object.userData.screenLabel) {
-          const worldPerPixel =
-            (2 *
-              object.position.distanceTo(camera.position) *
-              Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) /
-            mount.clientHeight;
-          const width = Math.min(1.35, worldPerPixel * 72);
-          object.scale.set(width, width * 0.38, 1);
+          const worldPerPixel = object.position.distanceTo(camera.position) * pixelScale;
+          const width =
+            Math.min(Math.max(1.5, worldPerPixel * tagMin), worldPerPixel * tagMax) *
+            (object.userData.screenLabel === true ? 1 : (object.userData.screenLabel as number));
+          object.scale.set(width, width * TAG_ASPECT, 1);
+          // Keep a tag at the edge of the screen readable: slide it inwards on its anchor.
+          const sprite = object as THREE.Sprite;
+          const at = tagProbe.copy(object.position).project(camera);
+          const half = width / worldPerPixel / mount.clientWidth;
+          const over =
+            at.z < 1 ? Math.max(0, at.x + half - 0.97) - Math.max(0, -0.97 - (at.x - half)) : 0;
+          sprite.center.x = THREE.MathUtils.clamp(0.5 + over / (2 * half), 0, 1);
+        }
+        if (object.userData.myCards) {
+          const eye = object.worldToLocal(camera.position.clone());
+          const target =
+            eye.z > 0
+              ? THREE.MathUtils.clamp(
+                  Math.atan2(eye.z, Math.max(0.5, eye.y - FELT_TOP)) * 0.84,
+                  0,
+                  0.86,
+                )
+              : 0;
+          myCardTilt = motion.matches
+            ? target
+            : THREE.MathUtils.lerp(myCardTilt, target, 1 - Math.exp(-7 * dt));
+          for (const card of object.children) {
+            if (card.userData.dealing) continue;
+            const settle = card.userData.settledAt
+              ? Math.min(1, (nowMs - (card.userData.settledAt as number)) / 260)
+              : 1;
+            const tilt = myCardTilt * settle * settle * (3 - 2 * settle);
+            card.rotation.x = -Math.PI / 2 + tilt;
+            card.position.y =
+              FELT_TOP + 0.02 + Math.sin(tilt) * (((card.userData.cardWidth as number) * 1.39) / 2);
+            (card.userData.shade as THREE.Mesh).visible = tilt < 0.06;
+          }
+        }
+        const slide =
+          object.userData.slideSeat === undefined
+            ? undefined
+            : chipSlides.get(object.userData.slideSeat as number);
+        if (slide) {
+          const sp = Math.max(0, (nowMs - slide.t0) / 380);
+          const rest = object.userData.rest as THREE.Vector3;
+          if (sp >= 1 || motion.matches) {
+            chipSlides.delete(object.userData.slideSeat as number);
+            object.position.copy(rest);
+          } else object.position.lerpVectors(slide.from, rest, 1 - (1 - sp) ** 3);
         }
       });
       turnArrow.visible = !!turnArrow.userData.active && !overhead;
@@ -1714,6 +1950,9 @@ function Table3DView({ table }: { table: TablePresentation }) {
       renderer.domElement.removeEventListener('pointercancel', onCancel);
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
+      renderer.domElement.removeEventListener('pointermove', onMove);
+      renderer.domElement.removeEventListener('pointerleave', clearHover);
+      renderer.domElement.removeEventListener('dblclick', onDouble);
       unsub();
       ro.disconnect();
       controls.dispose();
@@ -1748,7 +1987,12 @@ function Table3DView({ table }: { table: TablePresentation }) {
   const seconds = hand.deadline ? Math.max(0, Math.ceil((hand.deadline - now) / 1000)) : null;
   const closeStudio = () => {
     setCustomizeOpen(false);
-    characterButton.current?.focus();
+    menuButton.current?.focus();
+  };
+  const fromMenu = (open: () => void) => {
+    table.setMenuOpen(false);
+    closePanels();
+    open();
   };
   const sendReaction = (kind: EmoteKind) => {
     if (!connected || !me) return;
@@ -1773,24 +2017,45 @@ function Table3DView({ table }: { table: TablePresentation }) {
         <div className="lounge-identity lounge-glass">
           <Link
             to={`/room/${roomId}`}
-            className="lounge-button back-to-table"
+            className="lounge-icon back-to-table"
             aria-label="2D table"
             title="Switch to 2D table"
           >
-            <ArrowLeft size={17} />
-            <span>2D table</span>
+            <ArrowLeft size={18} />
           </Link>
           <div className="lounge-title">
             <h1>{activeRoom?.room.name ?? 'Your table'}</h1>
             <span>
-              <i className={connected ? 'connection-dot connected' : 'connection-dot'} />
-              {connected ? 'Connected' : 'Reconnecting'}
-              <b>·</b>
+              <i
+                className={connected ? 'connection-dot connected' : 'connection-dot'}
+                title={connected ? 'Connected' : 'Reconnecting'}
+              />
+              {!connected && 'Reconnecting · '}
               {activeRoom
                 ? `${activeRoom.room.sb} / ${activeRoom.room.bb} blinds`
                 : 'Joining table'}
             </span>
           </div>
+        </div>
+        {/* Concise HUD (requested by notpritam): one pill for whose turn it is, the
+            clock and the pot. Rarely used controls live in the Table menu. */}
+        <div
+          className={cn(
+            'table-status lounge-glass',
+            myTurn && 'your-turn',
+            urgent && myTurn && 'urgent',
+          )}
+          role="status"
+        >
+          <i className="status-indicator" />
+          <span className="table-status-text">{status}</span>
+          {handActive && seconds !== null && <strong>{seconds}s</strong>}
+          {(handActive || pot > 0) && (
+            <span className="table-status-pot">
+              {handActive && <em>{hand.betting?.street ?? 'Dealing'}</em>}
+              Pot <b>{pot.toLocaleString()}</b>
+            </span>
+          )}
         </div>
         <div className="lounge-room-tools lounge-glass">
           {!table.amSpectator && <BankControls roomId={roomId!} mode="hub" />}
@@ -1811,57 +2076,17 @@ function Table3DView({ table }: { table: TablePresentation }) {
             )}
           </button>
           <button
-            className="lounge-button table-controls-trigger"
+            ref={menuButton}
+            className="lounge-icon table-controls-trigger"
             aria-label="More table controls"
+            title="Table menu"
             aria-expanded={table.menuOpen}
             onClick={() => {
               table.setMenuOpen(true);
-              setCustomizeOpen(false);
-              setPanel(null);
-              setEmoteOpen(false);
+              closePanels();
             }}
           >
-            <DotsThree size={22} />
-            <span>Table</span>
-          </button>
-          <button
-            className="lounge-icon sound-toggle"
-            aria-label={soundOn ? 'Mute sound' : 'Enable sound'}
-            aria-pressed={soundOn}
-            onClick={() => {
-              setSoundsEnabled(!soundOn);
-              setSoundOn(!soundOn);
-            }}
-          >
-            {soundOn ? <SpeakerHigh size={19} /> : <SpeakerSlash size={19} />}
-          </button>
-          <button
-            ref={characterButton}
-            className="lounge-button character-trigger"
-            aria-label="Your character"
-            title="Your character"
-            aria-expanded={customizeOpen}
-            onClick={() => {
-              setCustomizeOpen(!customizeOpen);
-              setPanel(null);
-              setEmoteOpen(false);
-              setTargetMenu(null);
-            }}
-          >
-            <SlidersHorizontal size={18} />
-            <span>Your character</span>
-          </button>
-          <button
-            ref={hideControlsButton}
-            className="lounge-icon hide-controls-trigger"
-            aria-label="Hide controls"
-            title={
-              needsResponse ? 'Respond before hiding controls' : 'Hide controls for a clear view'
-            }
-            disabled={needsResponse}
-            onClick={hideControls}
-          >
-            <EyeSlash size={19} />
+            <DotsThree size={24} weight="bold" />
           </button>
         </div>
       </header>
@@ -1882,61 +2107,8 @@ function Table3DView({ table }: { table: TablePresentation }) {
           className="lounge-canvas"
           aria-label="3D casino. Drag to orbit. Use the camera buttons to change view."
         />
+        <div ref={tooltipRef} className="lounge-tooltip" role="tooltip" hidden />
         {thunderKey > 0 && <div key={thunderKey} className="thunder-flash" aria-hidden="true" />}
-        <div className="table-readout lounge-glass">
-          <span>{handActive ? (hand.betting?.street ?? 'Dealing') : 'Texas Hold’em'}</span>
-          <strong>
-            {pot.toLocaleString()} <small>in the pot</small>
-          </strong>
-        </div>
-        <div className="lounge-world-tools lounge-glass">
-          <button
-            className="lounge-button"
-            aria-expanded={exploreOpen}
-            onClick={() => {
-              setExploreOpen(!exploreOpen);
-              setTVOpen(false);
-              setCustomizeOpen(false);
-            }}
-          >
-            <PersonSimpleWalk size={18} />
-            Lounge
-          </button>
-          <button
-            className="lounge-button"
-            aria-expanded={tvOpen}
-            onClick={() => {
-              setTVOpen(!tvOpen);
-              setExploreOpen(false);
-              setCustomizeOpen(false);
-            }}
-          >
-            <Television size={18} />
-            TV
-          </button>
-          <button
-            ref={cameraButton}
-            className="lounge-button camera-trigger"
-            aria-label="Camera views"
-            aria-expanded={cameraOpen}
-            aria-controls="lounge-camera-views"
-            onClick={() => setCameraOpen(!cameraOpen)}
-          >
-            <Camera size={18} />
-            <span>{cameraView} view</span>
-            <CaretDown size={12} />
-          </button>
-          {(away || breakDestination) && me && (
-            <button className="lounge-button" disabled={!connected} onClick={returnToSeat}>
-              <Armchair size={18} />
-              {mySeat === null
-                ? 'Choose seat'
-                : breakDestination
-                  ? 'Stay seated'
-                  : 'Return to seat'}
-            </button>
-          )}
-        </div>
         {exploreOpen && (
           <section className="lounge-panel lounge-explore-panel" aria-label="Explore the lounge">
             <div className="panel-heading">
@@ -2081,33 +2253,6 @@ function Table3DView({ table }: { table: TablePresentation }) {
             </fieldset>
           </div>
         )}
-        {cameraOpen && !customizeOpen && (
-          <div
-            id="lounge-camera-views"
-            className="camera-controls lounge-glass"
-            aria-label="Camera view"
-          >
-            <Camera size={16} />
-            {CAMERA_VIEWS.map((label) => (
-              <button
-                key={label}
-                aria-pressed={cameraView === label}
-                onClick={() => {
-                  selectCameraView(label);
-                  setCameraOpen(false);
-                  requestAnimationFrame(() => cameraButton.current?.focus());
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-        <span className="orbit-hint">
-          {away
-            ? 'WASD / arrows to walk · Tap floor to go · Drag to orbit'
-            : 'Lounge to get up · Drag to orbit · Scroll to zoom'}
-        </span>
         {customizeOpen && <Wardrobe initial={parseAvatar(me?.avatar3d)} onClose={closeStudio} />}
         {panel === 'players' && (
           <section className="lounge-panel players-panel" aria-label="Players at the table">
@@ -2224,36 +2369,26 @@ function Table3DView({ table }: { table: TablePresentation }) {
                 <X size={18} />
               </button>
             </div>
-            <button
-              className="lounge-button"
-              onClick={() => {
-                setSoundsEnabled(!soundOn);
-                setSoundOn(!soundOn);
-              }}
-            >
-              {soundOn ? <SpeakerSlash size={18} /> : <SpeakerHigh size={18} />}
-              {soundOn ? 'Mute sound' : 'Enable sound'}
-            </button>
             <p>
-              Drag to look around. Pinch or scroll to zoom. Camera presets bring you back to the
-              action.
+              Drag to look around, pinch or scroll to zoom. The camera button steps through the
+              views; double-tap empty space to come back to your seat.
             </p>
             <p>
-              Take a break in Lounge, then click the world or choose Walk with keyboard. Use WASD or
-              arrow keys to steer relative to the camera. Release to stop. Chat, menus, and poker
-              decisions pause keyboard movement. Quick destinations work on every device.
+              Tap things to use them: your cards to enlarge them, the board for a closer look, a
+              player to wave or nudge, your own character to change the look, the TV, the bar or the
+              sofa to head over.
             </p>
             <p>
-              Tap a character or open Players to send a playful nudge. Reactions are shared with the
-              table.
+              Chips, markers and name tags on the felt show bets, the dealer and blinds, and the
+              gold ring is the clock for whoever is acting.
             </p>
             <p>
-              Open Cards for community cards, both runouts, and public reveals. Tap your cards to
-              enlarge them. Open Table for invites, records, seats, and preferences.
+              Lounge takes a break without giving up your seat. Walk by tapping the floor, or with
+              WASD and the arrow keys.
             </p>
             <p>
-              Hide controls for a clear view. They return when you need to respond. Press Escape to
-              bring them back.
+              The Table menu has sound, players, hide controls, invites, records and preferences.
+              Press Escape to bring hidden controls back.
             </p>
             <Link to={`/room/${roomId}`} className="lounge-button">
               Switch to 2D table
@@ -2299,20 +2434,52 @@ function Table3DView({ table }: { table: TablePresentation }) {
       </main>
 
       <Dialog open={table.menuOpen} onClose={() => table.setMenuOpen(false)} title="Table controls">
-        <AppearanceToggle />
-        <div className="lounge-shared-controls">{table.utilities}</div>
-        <div className="lounge-extra-controls">
-          {table.fullscreenControl}
+        <div className="lounge-menu-actions">
+          <button className="lounge-button" onClick={() => fromMenu(() => setCustomizeOpen(true))}>
+            <SlidersHorizontal size={18} />
+            Your character
+          </button>
+          <button className="lounge-button" onClick={() => fromMenu(() => setPanel('players'))}>
+            <Users size={18} />
+            Players
+            <small>{activeRoom?.players.filter((p) => p.seat !== null).length ?? 0}</small>
+          </button>
+          <button className="lounge-button" onClick={() => fromMenu(() => setTVOpen(true))}>
+            <Television size={18} />
+            Lounge TV
+          </button>
           <button
             className="lounge-button"
+            aria-pressed={soundOn}
             onClick={() => {
               setSoundsEnabled(!soundOn);
               setSoundOn(!soundOn);
             }}
           >
-            {soundOn ? <SpeakerSlash size={17} /> : <SpeakerHigh size={17} />}
-            {soundOn ? 'Mute sound' : 'Enable sound'}
+            {soundOn ? <SpeakerHigh size={18} /> : <SpeakerSlash size={18} />}
+            {soundOn ? 'Sound on' : 'Sound off'}
           </button>
+          <button
+            className="lounge-button"
+            disabled={needsResponse}
+            title={needsResponse ? 'Respond before hiding controls' : undefined}
+            onClick={() => {
+              table.setMenuOpen(false);
+              hideControls();
+            }}
+          >
+            <EyeSlash size={18} />
+            Hide controls
+          </button>
+          <button className="lounge-button" onClick={() => fromMenu(() => setPanel('help'))}>
+            <Question size={18} />
+            How it works
+          </button>
+        </div>
+        <AppearanceToggle />
+        <div className="lounge-shared-controls">{table.utilities}</div>
+        <div className="lounge-extra-controls">
+          {table.fullscreenControl}
           <Link to="/lobby" className="lounge-button">
             <SignOut size={17} />
             Leave table
@@ -2413,44 +2580,16 @@ function Table3DView({ table }: { table: TablePresentation }) {
 
       <footer className="lounge-footer" ref={dockRef} aria-label="Poker widgets">
         <div className="lounge-toolbar">
-          <div
-            className={cn(
-              'turn-status lounge-glass',
-              myTurn && 'your-turn',
-              urgent && myTurn && 'urgent',
-            )}
-            role="status"
-          >
-            <i className="status-indicator" />
-            <span>{status}</span>
-            {handActive && seconds !== null && <strong>{seconds}s</strong>}
-          </div>
-          <div className="lounge-tools lounge-glass">
+          <div className="lounge-tools lounge-glass" role="toolbar" aria-label="Table tools">
             <button
-              className="lounge-button cards-trigger"
-              aria-label={cardsOpen && hasCards ? 'Hide card widget' : 'Show card widget'}
-              aria-expanded={cardsOpen && hasCards}
-              aria-controls="lounge-card-widget"
-              disabled={!hasCards}
-              onClick={() => setCardsOpen(!cardsOpen)}
-              title={hasCards ? 'Cards on the table' : 'Cards appear when a hand is dealt'}
+              ref={cameraButton}
+              className="lounge-button camera-trigger"
+              aria-label={`Camera: ${CAMERA_LABELS[cameraView]} view. Switch view`}
+              title="Switch camera view"
+              onClick={() => selectCameraView(nextCameraView(cameraView, away))}
             >
-              <CardsThree size={18} />
-              <span>Cards</span>
-            </button>
-            <button
-              className="lounge-button"
-              aria-label="Players"
-              aria-expanded={panel === 'players'}
-              onClick={() => {
-                setPanel(panel === 'players' ? null : 'players');
-                setCustomizeOpen(false);
-                setEmoteOpen(false);
-              }}
-            >
-              <Users size={17} />
-              <span>Players</span>
-              <small>{activeRoom?.players.filter((p) => p.seat !== null).length ?? 0}</small>
+              <Camera size={18} />
+              <span>{CAMERA_LABELS[cameraView]}</span>
             </button>
             <button
               className="lounge-button"
@@ -2458,27 +2597,57 @@ function Table3DView({ table }: { table: TablePresentation }) {
               aria-expanded={emoteOpen}
               disabled={!me || !connected}
               onClick={() => {
-                setEmoteOpen(!emoteOpen);
-                setCustomizeOpen(false);
-                setPanel(null);
+                const open = !emoteOpen;
+                closePanels();
+                setEmoteOpen(open);
               }}
             >
               <ChatCircleDots size={18} />
               <span>React</span>
             </button>
+            {(away || breakDestination) && me ? (
+              <button
+                className="lounge-button return-trigger"
+                disabled={!connected}
+                onClick={returnToSeat}
+              >
+                <Armchair size={18} />
+                <span>
+                  {mySeat === null
+                    ? 'Choose seat'
+                    : breakDestination
+                      ? 'Stay seated'
+                      : 'Back to seat'}
+                </span>
+              </button>
+            ) : null}
             <button
-              className="lounge-icon"
-              aria-label="How to use the 3D table"
-              aria-expanded={panel === 'help'}
+              className="lounge-button"
+              aria-label="Lounge"
+              aria-expanded={exploreOpen}
               onClick={() => {
-                setPanel(panel === 'help' ? null : 'help');
-                setCustomizeOpen(false);
-                setEmoteOpen(false);
+                const open = !exploreOpen;
+                closePanels();
+                setExploreOpen(open);
               }}
             >
-              <Question size={19} />
+              <PersonSimpleWalk size={18} />
+              <span>Lounge</span>
             </button>
           </div>
+          {hasCards && !cardsOpen && (
+            <button
+              className="lounge-button lounge-glass cards-trigger"
+              aria-label="Show card widget"
+              aria-expanded={false}
+              aria-controls="lounge-card-widget"
+              onClick={() => setCardsOpen(true)}
+            >
+              <CardsThree size={18} />
+              <span>Cards</span>
+              <CaretUp size={12} />
+            </button>
+          )}
         </div>
         {reaction && (
           <div className="reaction-feedback" role="status">
@@ -2500,7 +2669,11 @@ function Table3DView({ table }: { table: TablePresentation }) {
           </fieldset>
         </div>
         {cardsOpen && hasCards && (
-          <TableCards onEnlarge={table.showLargeCards} onResult={table.showResult} />
+          <TableCards
+            onEnlarge={table.showLargeCards}
+            onResult={table.showResult}
+            onCollapse={() => setCardsOpen(false)}
+          />
         )}
         {table.peekPanel && (
           <details

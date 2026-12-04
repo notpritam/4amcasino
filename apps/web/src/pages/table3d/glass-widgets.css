@@ -149,9 +149,6 @@
   justify-content: flex-end;
   flex-shrink: 0;
 }
-.lounge-header .sound-toggle {
-  display: inline-flex;
-}
 .lounge-room-tools [role='menu'] {
   left: auto;
   right: 0;
@@ -159,66 +156,11 @@
 .table-controls-trigger {
   margin: 0;
 }
-.lounge-world-tools {
-  position: absolute;
-  left: var(--hud-left);
-  top: var(--hud-world-top);
-  padding: 4px;
-  gap: 0;
-  max-width: calc(100% - var(--hud-left) - var(--hud-right));
-  overflow: visible;
-}
-.table-readout {
-  position: absolute;
-  top: var(--hud-world-top);
-  left: auto;
-  right: var(--hud-right);
-  transform: none;
-  gap: 12px;
-  padding: 12px 16px;
-}
-.table-readout > span {
-  padding-right: 12px;
-  color: var(--lounge-muted);
-  border-color: var(--hud-line);
-}
-.table-readout small {
-  color: var(--lounge-muted);
-}
-.camera-controls {
-  position: absolute;
-  top: var(--hud-panel-top);
-  bottom: auto;
-  left: var(--hud-left);
-  transform: none;
-  padding: 4px;
-  max-width: calc(100% - var(--hud-left) - var(--hud-right));
-  overflow-x: auto;
-  color: var(--lounge-text);
-  z-index: 8;
-}
-.camera-controls button {
-  min-height: 44px;
-  padding: 8px 12px;
-}
-.camera-controls button:hover {
-  background: rgb(228 239 244 / 12%);
-}
-.camera-controls > svg {
-  flex-shrink: 0;
-}
-.orbit-hint {
-  display: none;
-}
 .restore-controls {
   position: absolute;
   top: var(--hud-top);
   right: var(--hud-right);
   z-index: 20;
-}
-.table3d-lounge.hud-hidden
-  :is(.lounge-header, .lounge-footer, .lounge-world-tools, .table-readout, .camera-controls) {
-  display: none;
 }
 
 /* Two small bottom widgets, never a reserved page track or a full-width scrim. */
@@ -257,34 +199,13 @@
 .lounge-toolbar > * {
   pointer-events: auto;
 }
-.turn-status {
-  flex: 0 1 auto;
-  width: fit-content;
-  min-height: 44px;
-  padding: 10px 14px;
-  color: var(--lounge-muted);
-}
-.turn-status.your-turn::before {
-  background: rgb(12 47 39 / 82%);
-  border-color: rgb(110 231 183 / 50%);
-}
-.turn-status.urgent::before {
-  background: rgb(63 24 35 / 88%);
-}
 .lounge-tools {
   gap: 0;
   padding: 3px;
   flex-shrink: 0;
 }
-.lounge-tools small {
-  background: rgb(220 227 238 / 14%);
-}
 .lounge-tools .lounge-button {
   padding: 0 12px;
-}
-.lounge-tools .lounge-icon {
-  min-height: 44px;
-  width: 44px;
 }
 .play-controls {
   grid-column: 2;
@@ -589,19 +510,9 @@
   .lounge-identity {
     max-width: 45%;
   }
-  .character-trigger span {
-    display: none;
-  }
-  .table3d-lounge .character-trigger {
-    width: 44px;
-    padding: 0;
-  }
   .table3d-lounge .lounge-footer {
     column-gap: 12px;
     grid-template-columns: minmax(0, 330px) minmax(0, 500px);
-  }
-  .lounge-header .back-to-table span {
-    display: none;
   }
   .lounge-header .back-to-table {
     width: 44px;
@@ -636,9 +547,6 @@
     padding: 2px;
     justify-content: space-between;
   }
-  .lounge-room-tools > div:first-child {
-    margin-right: 0;
-  }
   .lounge-room-tools [role='menu'] {
     left: 0;
     right: auto;
@@ -648,50 +556,9 @@
     padding-inline: 10px;
     gap: 5px;
   }
-  .lounge-room-tools .table-controls-trigger span,
-  .lounge-header .sound-toggle {
-    display: none;
-  }
   .table3d-lounge .table-controls-trigger {
     width: 44px;
     padding: 0;
-  }
-  .lounge-world-tools {
-    padding: 2px;
-    width: fit-content;
-  }
-  .lounge-world-tools .lounge-button {
-    padding-inline: 10px;
-    font-size: 11px;
-    gap: 6px;
-  }
-  .camera-trigger > span {
-    display: none;
-  }
-  .table-readout {
-    top: calc(var(--hud-world-top) + 56px);
-    padding: 8px 12px;
-    gap: 8px;
-  }
-  .table-readout > span {
-    font-size: 10px;
-    padding-right: 8px;
-  }
-  .table-readout strong {
-    font-size: 16px;
-  }
-  .table-readout small {
-    font-size: 10px;
-  }
-  .camera-controls {
-    flex-wrap: wrap;
-    width: 290px;
-  }
-  .camera-controls > svg {
-    display: none;
-  }
-  .camera-controls button {
-    flex: 1 0 28%;
   }
   .table3d-lounge .lounge-footer {
     display: grid;
@@ -704,24 +571,8 @@
     gap: 6px;
     flex-wrap: nowrap;
   }
-  .turn-status {
-    flex: 1;
-    min-height: 48px;
-    padding: 8px 10px;
-    gap: 6px;
-    font-size: 10px;
-  }
   .lounge-tools {
     padding: 2px;
-  }
-  .lounge-tools :is(.lounge-button, .lounge-icon) {
-    width: 44px;
-    min-height: 44px;
-    padding: 0;
-  }
-  .lounge-tools .lounge-button > span,
-  .lounge-tools small {
-    display: none;
   }
   .play-controls {
     grid-column: 1;
@@ -793,16 +644,12 @@
   .lounge-room-tools {
     padding: 2px;
   }
-  .lounge-header .sound-toggle {
-    display: none;
-  }
   .table3d-lounge .lounge-footer {
     max-height: 52dvh;
     grid-template-columns: minmax(0, 300px) minmax(0, 440px);
     gap: 6px 10px;
   }
-  .lounge-tools .lounge-button > span,
-  .lounge-tools small {
+  .lounge-tools .lounge-button > span {
     display: none;
   }
   .lounge-tools .lounge-button {
@@ -853,5 +700,327 @@
 @media (hover: none) and (pointer: coarse) {
   .table3d-lounge .keyboard-walk-trigger {
     display: none;
+  }
+}
+
+/* What the pointer is over in the world. Positioned from the render loop. */
+.lounge-tooltip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  max-width: 180px;
+  padding: 5px 10px;
+  border: 1px solid rgb(241 207 124 / 0.45);
+  border-radius: 999px;
+  background: rgb(9 22 26 / 0.92);
+  color: #f6f1e4;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ── Concise HUD ─────────────────────────────────────────────────────────
+   One top row (table, status, money and chat), one small rail at the bottom
+   (camera, react, lounge). Everything else is in the Table menu or is a tap
+   on the thing itself in the world. */
+.table3d-lounge {
+  --hud-panel-top: var(--hud-world-top);
+}
+.table3d-lounge.hud-hidden :is(.lounge-header, .lounge-footer) {
+  display: none;
+}
+.table3d-lounge .lounge-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.lounge-identity {
+  justify-self: start;
+  gap: 4px;
+  max-width: 100%;
+  padding: 6px 18px 6px 6px;
+}
+.lounge-room-tools {
+  justify-self: end;
+}
+.table3d-lounge .lounge-title > span {
+  gap: 6px;
+}
+
+/* Whose turn, the clock and the pot, once. */
+.table-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  color: var(--lounge-muted);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.table-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.table-status .status-indicator {
+  background: #9fb2b8;
+}
+.table-status > strong {
+  color: var(--lounge-text);
+  font-variant-numeric: tabular-nums;
+}
+.table-status-pot {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding-left: 12px;
+  border-left: 1px solid var(--hud-line);
+}
+.table-status-pot em {
+  font-style: normal;
+  text-transform: capitalize;
+}
+.table-status-pot em::after {
+  content: '·';
+  margin-left: 6px;
+  opacity: 0.6;
+}
+.table-status-pot b {
+  color: var(--lounge-text);
+  font-family: 'Bricolage Grotesque', sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.table-status.your-turn {
+  color: #c9f7e2;
+}
+.table-status.your-turn::before {
+  background: rgb(12 47 39 / 86%);
+  border-color: rgb(110 231 183 / 55%);
+}
+.table-status.your-turn .status-indicator {
+  background: #6ee7b7;
+}
+.table-status.urgent {
+  color: #ffd0d8;
+}
+.table-status.urgent::before {
+  background: rgb(63 24 35 / 90%);
+  border-color: rgb(251 113 133 / 60%);
+}
+.table-status.urgent .status-indicator {
+  background: #fb7185;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .table-status.your-turn .status-indicator {
+    animation: status-beat 1.4s ease-in-out infinite;
+  }
+  .table-status.urgent .status-indicator {
+    animation-duration: 0.7s;
+  }
+}
+@keyframes status-beat {
+  50% {
+    transform: scale(1.7);
+    opacity: 0.55;
+  }
+}
+
+/* The rail: three tools, bottom left, above your cards. */
+.table3d-lounge .lounge-footer {
+  grid-template-rows: auto auto;
+}
+.table3d-lounge .lounge-toolbar {
+  grid-column: 1;
+  grid-row: 1;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0;
+}
+.table3d-lounge .play-controls {
+  grid-row: 1 / span 2;
+}
+.table3d-lounge .lounge-tools {
+  gap: 0;
+  padding: 3px;
+}
+.table3d-lounge .lounge-tools .lounge-button {
+  min-height: 44px;
+  padding: 0 13px;
+}
+.table3d-lounge .lounge-toolbar > .cards-trigger {
+  min-height: 50px;
+  padding: 0 14px;
+  border-radius: 14px;
+}
+.table3d-lounge .lounge-card-rail {
+  position: relative;
+  padding-right: 40px;
+}
+.card-rail-collapse {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: var(--lounge-muted);
+}
+.card-rail-collapse:hover {
+  background: rgb(228 239 244 / 12%);
+  color: var(--lounge-text);
+}
+.table3d-lounge .reactions-panel {
+  right: auto;
+  left: var(--hud-left);
+}
+
+/* Table menu: the controls that used to sit on screen all the time. */
+.lounge-menu-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.lounge-menu-actions .lounge-button {
+  justify-content: flex-start;
+  min-height: 44px;
+}
+.lounge-menu-actions small {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgb(127 127 127 / 22%);
+  font-size: 11px;
+}
+
+@media (max-width: 1100px) {
+  .table3d-lounge .lounge-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .table-status {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+    min-height: 38px;
+  }
+  .table3d-lounge {
+    --hud-world-top: calc(var(--hud-top) + 112px);
+  }
+}
+@media (max-width: 700px) {
+  .table3d-lounge {
+    --hud-world-top: calc(var(--hud-top) + 98px);
+  }
+  .table3d-lounge .lounge-header {
+    gap: 6px;
+  }
+  .lounge-identity {
+    width: auto;
+    padding: 2px 12px 2px 2px;
+    gap: 2px;
+  }
+  .lounge-room-tools {
+    width: auto;
+    padding: 2px;
+    gap: 0;
+  }
+  /* Icon only: the label is in the menu it opens. */
+  .lounge-room-tools > div > button {
+    font-size: 0;
+    gap: 4px;
+    padding-inline: 10px;
+  }
+  .table-status {
+    min-height: 36px;
+    padding: 0 14px;
+    font-size: 12px;
+  }
+  .table-status-pot b {
+    font-size: 14px;
+  }
+  .table3d-lounge .lounge-footer {
+    grid-template-rows: none;
+    max-height: 56dvh;
+  }
+  .table3d-lounge .lounge-toolbar {
+    justify-content: space-between;
+  }
+  .table3d-lounge .lounge-tools .lounge-button {
+    padding: 0 11px;
+    gap: 6px;
+  }
+  .table3d-lounge .play-controls {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .table3d-lounge .lounge-card-rail {
+    grid-row: 2;
+    width: fit-content;
+    padding: 8px 40px 8px 10px;
+  }
+  /* One line: your two cards, then the board. Labels are obvious at this size. */
+  .lounge-card-rail .lounge-card-line {
+    flex-wrap: nowrap;
+    gap: 12px;
+  }
+  .lounge-card-rail .card-rail-label {
+    display: none;
+  }
+  .lounge-card-rail .private-hand {
+    order: -1;
+    padding-right: 12px;
+    border-right: 1px solid var(--hud-line);
+  }
+  .lounge-card-rail :is(.community-run > [aria-label]:not(.run-label), .private-cards > *) {
+    width: 30px !important;
+    height: 42px !important;
+  }
+  .card-rail-collapse {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .table3d-lounge .reactions-panel {
+    left: var(--hud-left);
+  }
+}
+
+/* Touch: no keyboard hints, and the amount sits beside its slider. */
+@media (hover: none) and (pointer: coarse) {
+  .poker-action-overlay > .mt-2:last-child {
+    display: none;
+  }
+  .poker-action-overlay .poker-raise-sizing {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 10px;
+  }
+  .poker-action-overlay .poker-raise-sizing > :first-child,
+  .poker-action-overlay .poker-raise-sizing > p {
+    grid-column: 1 / -1;
+  }
+  .poker-action-overlay .poker-raise-sizing label {
+    font-size: 0;
+    gap: 0;
+  }
+  .poker-action-overlay .poker-raise-sizing label > span {
+    display: none;
+  }
+  .poker-action-overlay .poker-raise-sizing label input {
+    width: 84px;
+    font-size: 16px;
   }
 }

@@ -8,17 +8,20 @@ export function disposeObject(object: THREE.Object3D) {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
   const textures = new Set<THREE.Texture>();
+  // Cards, chips and name tags share cached resources across rebuilds (props.ts).
+  const owned = (resource: { userData: Record<string, unknown> }) => !resource.userData.shared;
   object.traverse((child) => {
     const mesh = child as THREE.Mesh;
-    if (mesh.geometry) geometries.add(mesh.geometry);
+    if (mesh.geometry && owned(mesh.geometry)) geometries.add(mesh.geometry);
     for (const material of Array.isArray(mesh.material)
       ? mesh.material
       : mesh.material
         ? [mesh.material]
         : []) {
+      if (!owned(material)) continue;
       materials.add(material);
       for (const value of Object.values(material))
-        if (value instanceof THREE.Texture) textures.add(value);
+        if (value instanceof THREE.Texture && owned(value)) textures.add(value);
     }
   });
   textures.forEach((texture) => texture.dispose());

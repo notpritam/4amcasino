@@ -129,33 +129,12 @@
 .lounge-button.primary:hover:not(:disabled) {
   background: #ddd1ff;
 }
-.character-trigger {
-  background: #e1d6f6;
-  color: #30203d;
-}
-.character-trigger:hover:not(:disabled) {
-  background: #f0e8ff;
-}
 .lounge-stage {
   position: absolute;
   inset: 0;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-}
-.lounge-world-tools {
-  position: absolute;
-  top: 18px;
-  left: 20px;
-  display: flex;
-  gap: 6px;
-  z-index: 7;
-  max-width: calc(100% - 40px);
-  overflow-x: auto;
-}
-.lounge-world-tools .lounge-button {
-  flex-shrink: 0;
-  background: var(--lounge-surface);
 }
 .lounge-explore-panel {
   position: absolute;
@@ -296,24 +275,7 @@
   font-size: 12px;
   line-height: 1.6;
 }
-.camera-controls {
-  max-width: calc(100% - 40px);
-  overflow-x: auto;
-}
-.camera-controls button {
-  flex-shrink: 0;
-}
 @media (max-width: 700px) {
-  .lounge-world-tools {
-    top: 62px;
-    left: 10px;
-    max-width: calc(100% - 20px);
-  }
-  .lounge-world-tools .lounge-button {
-    min-height: 34px;
-    padding: 0 9px;
-    font-size: 11px;
-  }
   .lounge-explore-panel {
     position: fixed;
     top: 120px;
@@ -329,9 +291,6 @@
     max-height: calc(100dvh - 140px);
     padding: 18px;
   }
-  .camera-controls {
-    max-width: calc(100% - 20px);
-  }
 }
 .lounge-canvas {
   position: absolute;
@@ -345,78 +304,6 @@
   display: block;
   width: 100%;
   height: 100%;
-}
-.table-readout {
-  position: absolute;
-  left: 50%;
-  top: 22px;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 17px;
-  background: #171020eb;
-  border: 1px solid #51415e;
-  padding: 10px 18px;
-  border-radius: 10px;
-  pointer-events: none;
-  white-space: nowrap;
-}
-.table-readout > span {
-  text-transform: capitalize;
-  color: #d3c4e2;
-  font-size: 12px;
-  padding-right: 17px;
-  border-right: 1px solid #51415e;
-}
-.table-readout strong {
-  font-family: 'Bricolage Grotesque', sans-serif;
-  font-size: 20px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.table-readout small {
-  color: #c0b0d1;
-  font-family: 'Onest', sans-serif;
-  font-size: 11px;
-  font-weight: 400;
-}
-.camera-controls {
-  position: absolute;
-  bottom: 20px;
-  left: 24px;
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  border: 1px solid #51415e;
-  border-radius: 10px;
-  padding: 4px;
-  background: #171020ed;
-  color: #c3b5d3;
-}
-.camera-controls > svg {
-  margin: 0 9px;
-}
-.camera-controls button {
-  padding: 9px 12px;
-  border-radius: 6px;
-  font-size: 11px;
-  min-height: 36px;
-}
-.camera-controls button:hover {
-  background: #31253f;
-}
-.camera-controls button[aria-pressed='true'] {
-  background: #e1d6f6;
-  color: #30203d;
-  font-weight: 650;
-}
-.orbit-hint {
-  position: absolute;
-  right: 24px;
-  bottom: 32px;
-  color: #c7b8da;
-  font-size: 11px;
-  pointer-events: none;
 }
 .lounge-footer {
   position: relative;
@@ -432,38 +319,6 @@
   gap: 12px;
   padding: 12px 0;
 }
-.turn-status {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  color: #c3b6d3;
-  min-width: 0;
-  font-size: 12px;
-}
-.turn-status > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.turn-status .status-indicator {
-  background: #9787ab;
-}
-.turn-status.your-turn {
-  color: #a7f3d0;
-}
-.turn-status.your-turn .status-indicator {
-  background: #6ee7b7;
-}
-.turn-status.urgent {
-  color: #fda4af;
-}
-.turn-status.urgent .status-indicator {
-  background: #fb7185;
-}
-.turn-status strong {
-  font-variant-numeric: tabular-nums;
-  color: inherit;
-}
 .lounge-tools {
   display: flex;
   align-items: center;
@@ -471,12 +326,6 @@
 }
 .lounge-tools .lounge-button {
   min-height: 36px;
-}
-.lounge-tools small {
-  background: #483b57;
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-size: 10px;
 }
 .play-controls {
   display: flex;
@@ -924,45 +773,6 @@
     min-height: 36px;
     padding: 0;
   }
-  .back-to-table span {
-    display: none;
-  }
-  .sound-toggle {
-    display: none;
-  }
-  .character-trigger {
-    padding: 0 10px;
-    min-height: 37px;
-    font-size: 11px;
-  }
-  .table-readout {
-    top: 12px;
-    padding: 8px 12px;
-    gap: 12px;
-  }
-  .table-readout > span {
-    padding-right: 12px;
-    font-size: 10px;
-  }
-  .table-readout strong {
-    font-size: 17px;
-  }
-  .table-readout small {
-    font-size: 10px;
-  }
-  .camera-controls {
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: 12px;
-    white-space: nowrap;
-  }
-  .camera-controls button {
-    padding: 8px 11px;
-    min-height: 36px;
-  }
-  .orbit-hint {
-    display: none;
-  }
   .lounge-footer {
     padding: 0 10px max(10px, env(safe-area-inset-bottom));
   }
@@ -971,10 +781,6 @@
     gap: 6px;
     flex-wrap: wrap;
   }
-  .turn-status {
-    font-size: 11px;
-    flex: 1;
-  }
   .lounge-tools {
     gap: 3px;
   }
@@ -982,13 +788,6 @@
     padding: 0 8px;
     font-size: 11px;
     min-height: 36px;
-  }
-  .lounge-tools .lounge-icon {
-    width: 32px;
-    min-height: 36px;
-  }
-  .lounge-tools small {
-    display: none;
   }
   .play-controls {
     gap: 8px;
@@ -1070,11 +869,7 @@
     scroll-behavior: auto !important;
   }
 }
-/* The table owns the visual emphasis; betting keeps the existing guarded actions. */
-.character-trigger[aria-expanded='true'] {
-  background: #453457;
-  color: #f0e8ff;
-}
+
 .poker-actions > div {
   background: #1d182c;
   box-shadow: none;
@@ -1143,10 +938,6 @@
     bottom: 12px;
     z-index: 25;
   }
-}
-.character-trigger[aria-expanded='true']:hover {
-  background: #554163;
-  color: #f0e8ff;
 }
 /* The night lounge keeps light text on its dark surfaces. */
 .table3d-lounge .poker-actions > div,
@@ -1372,38 +1163,6 @@
   display: block;
 }
 @media (max-width: 900px) {
-  .lounge-header {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: 8px;
-    padding: 10px 12px;
-  }
-  .lounge-header .back-to-table {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .lounge-title {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .lounge-header .character-trigger {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .lounge-room-tools {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-content: flex-end;
-  }
-  .lounge-room-tools > div:first-child {
-    margin-right: auto;
-  }
-  .lounge-header .sound-toggle {
-    display: none;
-  }
-  .table-controls-trigger {
-    margin-left: 3px;
-  }
   .lounge-game-prompt {
     top: 65px;
     right: 10px;

@@ -75,3 +75,45 @@ export function dealPose(width: number, progress: number) {
 export function orientChair(chair: THREE.Group, seatYaw: number) {
   chair.rotation.set(0, seatYaw, 0);
 }
+
+/** Where a player's chips start from: just inside the rail, in front of them. */
+export function stackPlacement(seat: number) {
+  const angle = Math.PI / 2 + (seat / 9) * Math.PI * 2;
+  return { x: Math.cos(angle) * 4.02, z: Math.sin(angle) * 2.62 };
+}
+
+/** Dealer button to the player's left of their cards, blind marker to the right. */
+export function markerPlacement(seat: number, kind: 'D' | 'SB' | 'BB') {
+  const angle = Math.PI / 2 + (seat / 9) * Math.PI * 2 + (kind === 'D' ? 0.25 : -0.25);
+  return { x: Math.cos(angle) * 3.5, z: Math.sin(angle) * 2.34 };
+}
+
+/** Small and big blind seats, derived the way the engine does: heads-up the
+ *  button is the small blind, otherwise the small blind is next after it. */
+export function blindSeats(buttonSeat: number | null, seats: number[]) {
+  if (buttonSeat === null || seats.length < 2 || !seats.includes(buttonSeat))
+    return { sb: null, bb: null };
+  const order = [...seats].sort((a, b) => a - b);
+  const after = (seat: number) => order[(order.indexOf(seat) + 1) % order.length]!;
+  const sb = order.length === 2 ? buttonSeat : after(buttonSeat);
+  return { sb, bb: after(sb) };
+}
+
+/** Position in the deal: the first card goes to the seat after the button. */
+export function dealIndex(seat: number, buttonSeat: number | null, seats: number[]) {
+  const order = [...seats].sort((a, b) => a - b);
+  const start = buttonSeat === null ? 0 : (order.indexOf(buttonSeat) + 1) % order.length;
+  const index = order.indexOf(seat);
+  return index < 0 ? 0 : (index - start + order.length) % order.length;
+}
+
+/** A player's last move this street, as a name-tag pill. */
+export function describeAction(action: { type: string; amount?: number } | undefined) {
+  if (!action) return undefined;
+  const amount = action.amount === undefined ? '' : ` ${action.amount.toLocaleString('en-US')}`;
+  return (
+    { fold: 'Fold', check: 'Check', call: 'Call', bet: `Bet${amount}`, raise: `Raise${amount}` }[
+      action.type
+    ] ?? undefined
+  );
+}

@@ -1,4 +1,4 @@
-import { ArrowsOutSimple, CardsThree } from '@phosphor-icons/react';
+import { ArrowsOutSimple, CardsThree, CaretDown } from '@phosphor-icons/react';
 import { PlayingCard } from '../../entities/card/PlayingCard.tsx';
 import { useStore } from '../../shared/store.ts';
 import { ShowdownCards } from '../../widgets/table/ShowdownCards.tsx';
@@ -7,9 +7,11 @@ import { publicCardsBySeat } from './publicTableCards.ts';
 export function TableCards({
   onEnlarge,
   onResult,
+  onCollapse,
 }: {
   onEnlarge: () => void;
   onResult: () => void;
+  onCollapse?: () => void;
 }) {
   const hand = useStore((s) => s.hand);
   const room = useStore((s) => s.room);
@@ -23,6 +25,17 @@ export function TableCards({
       className="lounge-card-rail lounge-glass"
       aria-label="Cards on the table"
     >
+      {onCollapse && (
+        <button
+          className="card-rail-collapse"
+          aria-label="Hide card widget"
+          aria-expanded
+          aria-controls="lounge-card-widget"
+          onClick={onCollapse}
+        >
+          <CaretDown size={13} />
+        </button>
+      )}
       <div className="lounge-card-line">
         <div className="community-cards" aria-label="Community cards">
           <span className="card-rail-label">

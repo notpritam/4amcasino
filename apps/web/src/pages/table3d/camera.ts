@@ -2,6 +2,23 @@ import { loungeSeat } from '@4am/shared';
 
 export const CAMERA_VIEWS = ['Table', 'Overhead', 'Side', 'Close', 'Lounge', 'TV'] as const;
 export type CameraView = (typeof CAMERA_VIEWS)[number];
+/** Short names for the one camera button. */
+export const CAMERA_LABELS: Record<CameraView, string> = {
+  Table: 'Seat',
+  Overhead: 'Top',
+  Side: 'Side',
+  Close: 'Close',
+  Lounge: 'Room',
+  TV: 'TV',
+};
+const SEATED_ORDER: readonly CameraView[] = ['Table', 'Close', 'Overhead', 'Side'];
+const AWAY_ORDER: readonly CameraView[] = ['Lounge', 'TV', 'Table', 'Overhead'];
+
+/** The camera button steps through the views that make sense from where you are. */
+export function nextCameraView(current: CameraView, away: boolean): CameraView {
+  const order = away ? AWAY_ORDER : SEATED_ORDER;
+  return order[(order.indexOf(current) + 1) % order.length] ?? 'Table';
+}
 type Point3 = [number, number, number];
 type CameraPreset = { pos: Point3; look: Point3 };
 
