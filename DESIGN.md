@@ -210,13 +210,36 @@ fixed dialogs, so blur cannot trap those dialogs inside its bounds. Readability
 comes from pale text, a restrained translucent dark backing, and a stronger
 fallback for reduced transparency or unsupported backdrop filtering.
 
-Camera presets and the card widget collapse independently. Hide empty idle card
-placeholders. A clear-view control hides the HUD and leaves a keyboard-accessible
-restore button; Escape also restores it. Poker turns, unanswered ready checks,
-run-it-twice prompts, and private-card offers restore required controls. The
-canvas and camera never resize when these controls change. On phones, actions
-precede the card widget and the bounded overlay scrolls internally; account and
-table dialogs keep the full viewport available for focus and scrolling.
+Keep the HUD concise. One header row holds the way back to 2D, the table name and
+blinds, Chips, voice, chat, and the Table menu. One status pill says whose turn it
+is, the clock, the street, and the pot; do not repeat the pot elsewhere in the HUD.
+One rail holds the camera, reactions, and the lounge, plus return-to-seat while
+away. Anything used less than once a hand (character, players, TV, sound, clear
+view, help) belongs in the Table menu or on the object itself in the room, never
+as another always-visible control. The camera is a single button that steps
+through the views that fit where the player is; double-click on empty space
+returns to the chosen view.
+
+The card widget collapses on its own. Hide empty idle card placeholders. A
+clear-view control hides the HUD and leaves a keyboard-accessible restore button;
+Escape also restores it. Poker turns, unanswered ready checks, run-it-twice
+prompts, and private-card offers restore required controls. The canvas never
+resizes when these controls change. On phones the camera projection is offset,
+with easing, so the table sits in the space between the header and the dock;
+the card widget is a single line above the actions, touch devices hide keyboard
+hints, and the bounded overlay scrolls internally. Account and table dialogs keep
+the full viewport available for focus and scrolling.
+
+The felt shows the state of the hand. Cards use large indices and follow the
+card-back and four-colour preferences; the viewer's own cards stand towards the
+camera. Chips use the 2D tier colours, slide in with the bet, sweep to the pot
+when a street closes, and are pushed to the winner. Name tags carry the stack and
+the last action; dealer and blind markers sit on the felt; a ring under the acting
+player drains with the clock and turns red in the last seconds. Tags and callouts
+keep a readable screen size, stay inside the screen edge, and are hidden in
+overhead view. Objects in the room are the buttons: hover shows a hint and a ring,
+and a tap on the cards, the board, the pot, a player, the viewer's own character,
+the TV, the bar, the sofa, or a free chair acts on it.
 
 The lounge perimeter uses a layered city skyline with instanced lit windows,
 walnut portal frames, upholstered wall alcoves, brass sconces, and illuminated
