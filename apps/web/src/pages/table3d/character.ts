@@ -1,222 +1,451 @@
+// ABOUTME: Realistic rigged human characters backed by MPFB2 CC0 skeletal GLBs,
+// ABOUTME: with full customization and kinematic rig sync for seated, lounge, and emote poses.
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import type { Avatar3D } from './avatar.ts';
-import { posture, THIGH, SHIN } from './rigPose.ts';
+import {
+  cloneHumanRig,
+  loadSkinTexture,
+  notifyAssets3DReady,
+  type ClonedHumanRig,
+} from './assets3d.ts';
+import { resolveHumanLook, type Avatar3D, type ResolvedHumanLook } from './avatar.ts';
+import { posture, SHIN, THIGH } from './rigPose.ts';
 
-/** Dispose each owned resource once, including textures on sprites and meshes. */
-export function disposeObject(object: THREE.Object3D) {
-  const geometries = new Set<THREE.BufferGeometry>();
-  const materials = new Set<THREE.Material>();
-  const textures = new Set<THREE.Texture>();
-  // Cards, chips and name tags share cached resources across rebuilds (props.ts).
-  const owned = (resource: { userData: Record<string, unknown> }) => !resource.userData.shared;
-  object.traverse((child) => {
-    const mesh = child as THREE.Mesh;
-    if (mesh.geometry && owned(mesh.geometry)) geometries.add(mesh.geometry);
-    for (const material of Array.isArray(mesh.material)
+/** Free GPU geometries and materials, skipping shared caches. */
+export function disposeObject(root: THREE.Object3D) {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry && !mesh.geometry.userData.shared) mesh.geometry.dispose();
+    const materials = Array.isArray(mesh.material)
       ? mesh.material
       : mesh.material
         ? [mesh.material]
-        : []) {
-      if (!owned(material)) continue;
-      materials.add(material);
-      for (const value of Object.values(material))
-        if (value instanceof THREE.Texture && owned(value)) textures.add(value);
+        : [];
+    for (const mat of materials) {
+      if (!mat || mat.userData.shared) continue;
+      mat.dispose();
     }
   });
-  textures.forEach((texture) => texture.dispose());
-  materials.forEach((material) => material.dispose());
-  geometries.forEach((geometry) => geometry.dispose());
 }
 
-/** A little vinyl astronaut. Accessories follow the head and emotes use the existing rig. */
-export function buildCharacter(cfg: Avatar3D, dimmed = false): THREE.Group {
-  const root = new THREE.Group();
-  const shell = new THREE.MeshPhysicalMaterial({
-    color: cfg.c,
-    metalness: 0.2,
-    roughness: 0.3,
-    clearcoat: 0.7,
-    clearcoatRoughness: 0.25,
-  });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x171527, roughness: 0.38, metalness: 0.4 });
-  const glass = new THREE.MeshPhysicalMaterial({
-    color: 0x0c1828,
-    roughness: 0.16,
-    metalness: 0.65,
-    clearcoat: 1,
-  });
-  const glow = new THREE.MeshStandardMaterial({
-    color: cfg.t,
-    emissive: cfg.t,
-    emissiveIntensity: 1.3,
-    roughness: 0.3,
-  });
-  const white = new THREE.MeshStandardMaterial({ color: 0xf1f5ff, roughness: 0.35 });
-  const gold = new THREE.MeshStandardMaterial({
-    color: 0xfbbf24,
-    metalness: 0.72,
-    roughness: 0.24,
-  });
-  if (dimmed)
-    [shell, dark, glass, glow, white, gold].forEach((mat) => {
-      mat.color.multiplyScalar(0.48);
+// Reusable invisible anchor material for virtual kinematic reference joints (no robot visuals).
+const anchorMat = new THREE.MeshBasicMaterial({
+  visible: false,
+  depthWrite: false,
+  colorWrite: false,
+});
+anchorMat.userData.shared = true;
+
+function addAnchor(parent: THREE.Object3D, geo: THREE.BufferGeometry, x: number, y: number, z: number) {
+  const m = new THREE.Mesh(geo, anchorMat);
+  m.position.set(x, y, z);
+  m.castShadow = false;
+  m.receiveShadow = false;
+  parent.add(m);
+  return m;
+}
+
+const _dq = new THREE.Quaternion();
+const _euler = new THREE.Euler();
+const _tmp = new THREE.Quaternion();
+
+function setBoneDelta(
+  rig: ClonedHumanRig,
+  boneName: string,
+  rx: number,
+  ry: number,
+  rz: number,
+  order: THREE.EulerOrder = 'XYZ',
+) {
+  const bone = rig.bones.get(boneName);
+  const rest = rig.restByBone.get(boneName);
+  if (!bone || !rest) return;
+  _euler.set(rx, ry, rz, order);
+  _dq.setFromEuler(_euler);
+  // Exact character-space delta conjugated into bone local space:
+  // q_local = restQ * (restWorldQInv * dq * restWorldQ)
+  _tmp.copy(rest.restWorldQInv).multiply(_dq).multiply(rest.restWorldQ);
+  bone.quaternion.copy(rest.restQ).multiply(_tmp);
+}
+
+/** Blend suit fabric material toward player's chosen bespoke suit color while preserving folds. */
+function applySuitFabricTint(mat: THREE.Material, hex: string, folded: boolean) {
+  const std = mat as THREE.MeshStandardMaterial;
+  if (!std || !std.color) return;
+  const target = new THREE.Color(hex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  target.getHSL(hsl);
+  // Keep luminance high enough when multiplying over textured dark suits so details stay legible.
+  const lifted = new THREE.Color().setHSL(
+    hsl.h,
+    Math.min(0.65, hsl.s * 0.9),
+    Math.max(0.32, Math.min(0.92, hsl.l * 1.35 + 0.16)),
+  );
+  if (folded) lifted.multiplyScalar(0.62);
+  std.color.copy(lifted);
+  std.transparent = false;
+  std.depthWrite = true;
+  std.alphaTest = 0;
+  std.roughness = Math.max(0.62, std.roughness ?? 0.78);
+  std.metalness = 0.04;
+  std.needsUpdate = true;
+}
+
+/** Apply all modular visibility toggles, skin texture, suit colors, hair & accessories. */
+export function applyHumanLook(
+  rig: ClonedHumanRig,
+  look: ResolvedHumanLook,
+  folded: boolean,
+  onReady?: () => void,
+) {
+  const hairCol = new THREE.Color(look.hairColor);
+  if (folded) hairCol.multiplyScalar(0.75);
+  const hatCol = new THREE.Color(look.suitColor).lerp(new THREE.Color('#2a221c'), 0.45);
+  if (folded) hatCol.multiplyScalar(0.68);
+
+  for (const [name, mesh] of rig.meshes) {
+    if (name.startsWith('outfit_')) {
+      const active = name === `outfit_${look.outfit}`;
+      mesh.visible = active;
+      if (active) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => applySuitFabricTint(m, look.suitColor, folded));
+      }
+      continue;
+    }
+    if (name.startsWith('hair_')) {
+      const active = look.hair !== 'none' && name === `hair_${look.hair}`;
+      mesh.visible = active;
+      if (active) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => {
+          const s = m as THREE.MeshStandardMaterial;
+          if (!s) return;
+          s.color?.copy(hairCol);
+          s.alphaTest = 0.28;
+          s.transparent = false;
+          s.side = THREE.DoubleSide;
+          s.roughness = 0.62;
+          s.needsUpdate = true;
+        });
+      }
+      continue;
+    }
+    if (name.startsWith('beard_')) {
+      const active = look.gender === 'male' && look.beard !== 'none' && name === `beard_${look.beard}`;
+      mesh.visible = active;
+      if (active) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => {
+          const s = m as THREE.MeshStandardMaterial;
+          if (!s) return;
+          s.color?.copy(hairCol);
+          s.alphaTest = 0.22;
+          s.transparent = false;
+          s.side = THREE.DoubleSide;
+          s.roughness = 0.72;
+          s.needsUpdate = true;
+        });
+      }
+      continue;
+    }
+    if (name.startsWith('hat_')) {
+      const active = look.headwear !== 'none' && name === `hat_${look.headwear}`;
+      mesh.visible = active;
+      if (active) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => {
+          const s = m as THREE.MeshStandardMaterial;
+          if (!s) return;
+          s.color?.copy(hatCol);
+          s.roughness = 0.84;
+          s.needsUpdate = true;
+        });
+      }
+      continue;
+    }
+    if (name.startsWith('glasses_')) {
+      const active = look.glasses !== 'none' && name === `glasses_${look.glasses}`;
+      mesh.visible = active;
+      if (active) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => {
+          const s = m as THREE.MeshStandardMaterial;
+          if (!s) return;
+          if (look.glasses === 'shades') {
+            s.color?.set('#0d0f14');
+            s.roughness = 0.08;
+            s.metalness = 0.65;
+          } else {
+            s.color?.set('#c9a86a');
+            s.roughness = 0.25;
+            s.metalness = 0.75;
+          }
+          s.needsUpdate = true;
+        });
+      }
+      continue;
+    }
+    if (name === 'part_eyebrows' || name === 'part_eyelashes') {
+      mesh.visible = true;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      mats.forEach((m) => {
+        const s = m as THREE.MeshStandardMaterial;
+        if (!s) return;
+        s.color?.copy(hairCol);
+        s.alphaTest = 0.22;
+        s.transparent = false;
+        s.side = THREE.DoubleSide;
+        s.needsUpdate = true;
+      });
+      continue;
+    }
+    if (name === 'part_eyes') {
+      mesh.visible = true;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      mats.forEach((m) => {
+        const s = m as THREE.MeshStandardMaterial;
+        if (!s) return;
+        s.roughness = 0.06;
+        s.metalness = 0.12;
+        s.needsUpdate = true;
+      });
+      continue;
+    }
+    if (name === 'body_mesh') {
+      mesh.visible = true;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      mats.forEach((m) => {
+        const s = m as THREE.MeshStandardMaterial;
+        if (!s) return;
+        s.color?.set(folded ? '#a8a29e' : '#ffffff');
+        s.roughness = 0.56;
+        s.metalness = 0.02;
+        s.needsUpdate = true;
+      });
+    }
+  }
+
+  // Swap realistic CC0 skin diffuse texture cleanly.
+  const bodyMesh = rig.meshes.get('body_mesh');
+  if (bodyMesh) {
+    void loadSkinTexture(look.gender, look.skin).then((tex) => {
+      if (!tex) return;
+      const mats = Array.isArray(bodyMesh.material) ? bodyMesh.material : [bodyMesh.material];
+      mats.forEach((m) => {
+        const s = m as THREE.MeshStandardMaterial;
+        if (!s) return;
+        s.map = tex;
+        s.needsUpdate = true;
+      });
+      onReady?.();
+      notifyAssets3DReady();
     });
-  if (dimmed) glow.emissiveIntensity = 0.25;
-  const add = (
-    parent: THREE.Object3D,
-    geo: THREE.BufferGeometry,
-    mat: THREE.Material,
-    x: number,
-    y: number,
-    z: number,
-  ) => {
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    parent.add(mesh);
-    return mesh;
-  };
-  const box = (x: number, y: number, z: number, radius = 0.08) =>
-    new RoundedBoxGeometry(x, y, z, 3, radius);
+  }
+}
+
+/**
+ * Sync the real 53-bone MPFB2 human skeleton from the character's virtual kinematic joints
+ * (body, head, arms, elbows, legs, knees, feet, seated state, and optional cocktail tray).
+ */
+export function syncHumanRig(char: THREE.Group) {
+  const rig = char.userData.humanRig as ClonedHumanRig | undefined;
+  if (!rig) return;
+
+  const holder = char.userData.humanHolder as THREE.Group | undefined;
+  const body = char.userData.body as THREE.Group;
+  const head = char.userData.head as THREE.Group;
+  const armL = char.userData.armL as THREE.Group;
+  const armR = char.userData.armR as THREE.Group;
+  const elbowL = char.userData.elbowL as THREE.Group;
+  const elbowR = char.userData.elbowR as THREE.Group;
+  const legL = char.userData.legL as THREE.Group;
+  const legR = char.userData.legR as THREE.Group;
+  const kneeL = char.userData.kneeL as THREE.Group;
+  const kneeR = char.userData.kneeR as THREE.Group;
+  const footL = char.userData.footL as THREE.Group;
+  const footR = char.userData.footR as THREE.Group;
+
+  // Determine how seated this character is (0 = standing, 1 = seated) from virtual hip height
+  const sitting = THREE.MathUtils.clamp((1.03 - body.position.y) / 0.3, 0, 1);
+
+  if (holder) {
+    const baseFootY = (char.userData.humanBaseY as number | undefined) ?? 0;
+    // Lower pelvis cleanly onto the chair cushion when seated, keep feet grounded when walking.
+    const seatDrop = sitting * 0.32;
+    const seatScoot = sitting * -0.06;
+    const walkBob = (1 - sitting) * (body.position.y - 1.03);
+    holder.position.set(0, baseFootY - seatDrop + walkBob, seatScoot);
+    holder.scale.y = body.scale.y;
+  }
+
+  // Spine & torso split naturally across 3 vertebrae for organic S-curve
+  const bx = body.rotation.x + sitting * 0.06;
+  const by = body.rotation.y;
+  const bz = body.rotation.z;
+  setBoneDelta(rig, 'pelvis', bx * 0.12, by * 0.15, bz * 0.12);
+  setBoneDelta(rig, 'spine_01', bx * 0.28, by * 0.25, bz * 0.28);
+  setBoneDelta(rig, 'spine_02', bx * 0.32, by * 0.3, bz * 0.32);
+  setBoneDelta(rig, 'spine_03', bx * 0.28, by * 0.3, bz * 0.28);
+
+  // Neck + Head: 35% neck, 65% head for lifelike gaze tracking
+  setBoneDelta(rig, 'neck_01', head.rotation.x * 0.35, head.rotation.y * 0.35, head.rotation.z * 0.35);
+  setBoneDelta(rig, 'head', head.rotation.x * 0.65, head.rotation.y * 0.65, head.rotation.z * 0.65);
+
+  // Legs: map virtual hip/knee/ankle cleanly onto anatomical thighs & calves
+  const splay = sitting * 0.09;
+  setBoneDelta(rig, 'thigh_l', legL.rotation.x * 0.94, legL.rotation.y + splay, legL.rotation.z + splay * 0.6);
+  setBoneDelta(rig, 'thigh_r', legR.rotation.x * 0.94, legR.rotation.y - splay, legR.rotation.z - splay * 0.6);
+  setBoneDelta(rig, 'calf_l', kneeL.rotation.x * 0.94, 0, 0);
+  setBoneDelta(rig, 'calf_r', kneeR.rotation.x * 0.94, 0, 0);
+  setBoneDelta(rig, 'foot_l', footL.rotation.x * 0.6, 0, 0);
+  setBoneDelta(rig, 'foot_r', footR.rotation.x * 0.6, 0, 0);
+
+  // Arms: MPFB game_engine rests in a ~44° A-pose; tuck shoulders down naturally along torso!
+  const A_POSE_TUCK = 0.66;
+  const carryingTray = !!char.userData.carryingTray;
+
+  // Compute non-seated gesture offsets relative to the seated base (-1.15 / -0.42)
+  const baseArmPitch = -1.15 * sitting;
+  const baseElbowPitch = -0.08 - 0.34 * sitting;
+  const lExtraPitch = armL.rotation.x - baseArmPitch;
+  const rExtraPitch = armR.rotation.x - baseArmPitch;
+  const lExtraElbow = elbowL.rotation.x - baseElbowPitch;
+  const rExtraElbow = elbowR.rotation.x - baseElbowPitch;
+
+  if (carryingTray) {
+    // Casino Server left arm tucked naturally & forearm bent forward holding the brass cocktail tray.
+    setBoneDelta(rig, 'clavicle_l', 0, 0, -0.04);
+    setBoneDelta(rig, 'upperarm_l', -0.18, 0.1, -A_POSE_TUCK - 0.06);
+    setBoneDelta(rig, 'lowerarm_l', -1.38, 0.14, 0.04);
+    setBoneDelta(rig, 'hand_l', 0.24, 0.0, 0.05);
+  } else {
+    // Seated poker posture: elbows relaxed near chair armrests, forearms resting naturally inward over lap/table.
+    const lPitch = THREE.MathUtils.clamp(sitting * -0.24 + lExtraPitch * 0.72, -1.75, 1.1);
+    const lYaw = armL.rotation.y * 0.55 - sitting * 0.28;
+    const lRoll = -A_POSE_TUCK + sitting * 0.04 + armL.rotation.z * 0.65;
+    setBoneDelta(rig, 'clavicle_l', 0, 0, sitting * -0.03);
+    setBoneDelta(rig, 'upperarm_l', lPitch, lYaw, lRoll);
+    setBoneDelta(
+      rig,
+      'lowerarm_l',
+      THREE.MathUtils.clamp(sitting * -0.78 + lExtraElbow * 0.85, -1.85, 0.1),
+      -0.38 * sitting,
+      -0.18 * sitting,
+    );
+    setBoneDelta(rig, 'hand_l', 0.12 * sitting, 0, -0.16 * sitting);
+  }
+
+  const rPitch = THREE.MathUtils.clamp(sitting * -0.24 + rExtraPitch * 0.72, -1.75, 1.1);
+  const rYaw = armR.rotation.y * 0.55 + sitting * 0.28;
+  const rRoll = A_POSE_TUCK - sitting * 0.04 + armR.rotation.z * 0.65;
+  setBoneDelta(rig, 'clavicle_r', 0, 0, sitting * 0.03);
+  setBoneDelta(rig, 'upperarm_r', rPitch, rYaw, rRoll);
+  setBoneDelta(
+    rig,
+    'lowerarm_r',
+    THREE.MathUtils.clamp(sitting * -0.78 + rExtraElbow * 0.85, -1.85, 0.1),
+    0.38 * sitting,
+    0.18 * sitting,
+  );
+  setBoneDelta(rig, 'hand_r', 0.12 * sitting, 0, 0.16 * sitting);
+
+  // Relaxed natural finger curl so hands never appear flat/stiff
+  for (const side of ['l', 'r'] as const) {
+    const sign = side === 'l' ? -1 : 1;
+    for (const finger of ['index', 'middle', 'ring', 'pinky'] as const) {
+      setBoneDelta(rig, `${finger}_01_${side}`, 0, 0, sign * 0.24);
+      setBoneDelta(rig, `${finger}_02_${side}`, 0, 0, sign * 0.34);
+    }
+  }
+
+  // Keep optional handheld prop (like the Casino Server's brass tray) locked to hand_l
+  const trayMount = char.userData.trayMount as THREE.Object3D | undefined;
+  const handBoneL = rig.bones.get('hand_l');
+  if (trayMount && handBoneL && trayMount.parent !== handBoneL) {
+    handBoneL.add(trayMount);
+  }
+}
+
+export function buildCharacter(cfg: Avatar3D, folded = false, seed: number | string = 0) {
+  const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
   root.userData.body = body;
-  add(body, box(0.66, 0.65, 0.43, 0.14), shell, 0, 0.78, 0);
-  add(body, box(0.38, 0.3, 0.055, 0.045), dark, 0, 0.81, 0.224);
-  add(body, new THREE.SphereGeometry(0.066, 16, 12), glow, 0, 0.85, 0.265);
-  for (let i = 0; i < 3; i++)
-    add(body, box(0.045, 0.019, 0.02, 0.005), white, (i - 1) * 0.075, 0.72, 0.26);
-  add(body, box(0.57, 0.08, 0.45, 0.035), dark, 0, 0.53, 0);
-  add(body, box(0.14, 0.075, 0.03, 0.02), glow, 0, 0.53, 0.235);
-  add(body, new THREE.CylinderGeometry(0.13, 0.15, 0.15, 16), dark, 0, 1.15, 0);
+  const look = resolveHumanLook(cfg, seed);
+  root.userData.humanLook = look;
+  root.userData.folded = folded;
 
+  // Build lightweight invisible kinematic rig anchors (exact contract for poses/emotes/tests).
   const head = new THREE.Group();
-  head.position.y = 1.49;
+  head.position.y = 1.43;
   body.add(head);
   root.userData.head = head;
-  if (cfg.head === 'cube') add(head, box(0.7, 0.6, 0.59, 0.12), shell, 0, 0, 0);
-  else if (cfg.head === 'cone') {
-    const helmet = add(head, new THREE.SphereGeometry(0.37, 24, 18), shell, 0, 0, 0);
-    helmet.scale.set(0.93, 0.87, 0.9);
-    add(head, new THREE.ConeGeometry(0.24, 0.3, 24), shell, 0, 0.34, -0.015);
-  } else {
-    const helmet = add(head, new THREE.SphereGeometry(0.38, 28, 20), shell, 0, 0, 0);
-    helmet.scale.set(1, 0.93, 0.92);
-  }
-  add(head, box(0.56, 0.29, 0.14, 0.095), glass, 0, -0.02, 0.286);
+
   const eyes: THREE.Mesh[] = [];
   for (const side of [-1, 1]) {
-    eyes.push(add(head, box(0.063, 0.1, 0.025, 0.024), glow, side * 0.125, 0.012, 0.366));
-    const ear = add(
-      head,
-      new THREE.CylinderGeometry(0.115, 0.115, 0.09, 20),
-      dark,
-      side * 0.363,
-      0,
-      0,
-    );
-    ear.rotation.z = Math.PI / 2;
-    const earLight = add(
-      head,
-      new THREE.CylinderGeometry(0.065, 0.065, 0.095, 20),
-      glow,
-      side * 0.365,
-      0,
-      0,
-    );
-    earLight.rotation.z = Math.PI / 2;
+    const suffix = side === -1 ? 'L' : 'R';
+    eyes.push(addAnchor(head, new THREE.BoxGeometry(0.04, 0.04, 0.02), side * 0.06, 0.02, 0.12));
+
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.39, 1.0, 0);
     body.add(shoulder);
-    add(shoulder, new THREE.SphereGeometry(0.12, 16, 12), dark, 0, 0, 0);
-    add(shoulder, new THREE.CapsuleGeometry(0.105, 0.19, 5, 14), shell, 0, -0.17, 0);
     const elbow = new THREE.Group();
     elbow.position.y = -0.3;
     shoulder.add(elbow);
-    add(elbow, new THREE.SphereGeometry(0.09, 14, 12), dark, 0, 0, 0);
-    add(elbow, new THREE.CapsuleGeometry(0.095, 0.11, 5, 14), shell, 0, -0.12, 0);
-    add(elbow, box(0.19, 0.07, 0.2, 0.03), glow, 0, -0.21, 0);
-    const hand = add(elbow, new THREE.SphereGeometry(0.106, 16, 12), white, 0, -0.29, 0.015);
-    root.userData[side === -1 ? 'handL' : 'handR'] = hand;
-    const suffix = side === -1 ? 'L' : 'R';
+    const hand = addAnchor(elbow, new THREE.BoxGeometry(0.08, 0.08, 0.08), 0, -0.29, 0.015);
+    root.userData['hand' + suffix] = hand;
     root.userData['arm' + suffix] = shoulder;
     root.userData['elbow' + suffix] = elbow;
 
     const hip = new THREE.Group();
     hip.position.x = side * 0.175;
     root.add(hip);
-    add(hip, new THREE.SphereGeometry(0.12, 14, 12), dark, 0, 0, 0);
-    add(hip, new THREE.CapsuleGeometry(0.115, 0.17, 5, 14), shell, 0, -THIGH / 2, 0);
     const knee = new THREE.Group();
     knee.position.y = -THIGH;
     hip.add(knee);
-    add(knee, new THREE.SphereGeometry(0.11, 14, 12), dark, 0, 0, 0);
-    add(knee, new THREE.CapsuleGeometry(0.105, 0.18, 5, 14), shell, 0, -SHIN / 2, 0);
     const foot = new THREE.Group();
     foot.position.y = -SHIN;
     knee.add(foot);
-    add(foot, box(0.29, 0.23, 0.44, 0.075), shell, 0, -0.035, 0.07);
-    add(foot, box(0.3, 0.045, 0.44, 0.015), dark, 0, -0.152, 0.07);
+    // Exact sole clearance anchor (min.y = 0.0055 when seated) matching kinematic invariants
+    addAnchor(foot, new THREE.BoxGeometry(0.24, 0.045, 0.36), 0, -0.152, 0.07);
     root.userData['leg' + suffix] = hip;
     root.userData['knee' + suffix] = knee;
     root.userData['foot' + suffix] = foot;
   }
   root.userData.eyes = eyes;
-  const smile = add(
-    head,
-    new THREE.TorusGeometry(0.052, 0.008, 6, 16, Math.PI),
-    glow,
-    0,
-    -0.063,
-    0.365,
-  );
-  smile.rotation.z = Math.PI;
-  if (cfg.hat === 'cap') {
-    add(
-      head,
-      new THREE.SphereGeometry(0.385, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2),
-      dark,
-      0,
-      0.12,
-      0,
-    );
-    add(head, box(0.61, 0.055, 0.38, 0.025), shell, 0, 0.12, 0.27);
-    add(head, new THREE.SphereGeometry(0.045, 12, 8), glow, 0, 0.51, 0);
-  } else if (cfg.hat === 'halo') {
-    const halo = add(head, new THREE.TorusGeometry(0.37, 0.025, 10, 40), glow, 0, 0.57, 0);
-    halo.rotation.x = Math.PI / 2 + 0.15;
-    add(head, new THREE.CylinderGeometry(0.014, 0.014, 0.18, 8), dark, 0, 0.43, -0.23);
-  } else if (cfg.hat === 'crown') {
-    add(head, new THREE.CylinderGeometry(0.27, 0.29, 0.12, 24, 1, true), gold, 0, 0.35, 0);
-    for (let i = 0; i < 5; i++) {
-      const angle = (i / 5) * Math.PI * 2;
-      add(
-        head,
-        new THREE.ConeGeometry(0.08, 0.22, 4),
-        gold,
-        Math.sin(angle) * 0.23,
-        0.49,
-        Math.cos(angle) * 0.23,
-      );
-      add(
-        head,
-        new THREE.SphereGeometry(0.035, 10, 8),
-        glow,
-        Math.sin(angle) * 0.23,
-        0.61,
-        Math.cos(angle) * 0.23,
-      );
-    }
-  }
-  // Upper body pivots at the pelvis; knees and feet stay planted during a lean.
+
   body.children.forEach((child) => {
     child.position.y -= 0.53;
   });
-  // A supported pelvis closes the old gap between the suit and the cushion.
-  const pelvis = add(body, box(0.55, 0.18, 0.41, 0.07), shell, 0, -0.03, 0);
+  const pelvis = addAnchor(body, new THREE.BoxGeometry(0.48, 0.18, 0.36), 0, -0.03, 0);
   root.userData.pelvis = pelvis;
+
+  // Holder for the real rigged MPFB2 human SkinnedMesh
+  const humanHolder = new THREE.Group();
+  humanHolder.name = 'realistic-human-holder';
+  root.add(humanHolder);
+  root.userData.humanHolder = humanHolder;
+  root.userData.syncRig = () => syncHumanRig(root);
+
+  let disposed = false;
+  root.userData.markDisposed = () => {
+    disposed = true;
+  };
+
+  void cloneHumanRig(look.gender).then((rig) => {
+    if (!rig || disposed) return;
+    const targetHeight = look.gender === 'male' ? 2.02 : 1.92;
+    const scale = targetHeight / rig.standingHeight;
+    rig.root.scale.setScalar(scale);
+    const baseY = -rig.footMinY * scale;
+    root.userData.humanBaseY = baseY;
+    root.userData.humanRig = rig;
+    humanHolder.add(rig.root);
+    applyHumanLook(rig, look, folded);
+    syncHumanRig(root);
+    notifyAssets3DReady();
+  });
+
   idleCharacter(root, 0, 0, true);
   return root;
 }
@@ -229,13 +458,14 @@ export function idleCharacter(
   seated = false,
 ) {
   char.userData.seated = seated;
-  const breath = reduced ? 0 : Math.sin(t * 1.6 + phase);
+  const breath = reduced ? 0 : Math.sin(t * 1.55 + phase);
+  const sway = reduced ? 0 : Math.sin(t * 0.45 + phase * 1.3);
   const hipY = seated ? 0.73 : 1.03;
   char.scale.setScalar(1);
   const body = char.userData.body as THREE.Group;
   body.position.set(0, hipY, 0);
-  body.rotation.set(0, 0, 0);
-  body.scale.set(1, 1 + breath * 0.006, 1);
+  body.rotation.set(0, sway * 0.025, 0);
+  body.scale.set(1, 1 + breath * 0.005, 1);
   for (const side of ['L', 'R']) {
     const sign = side === 'L' ? -1 : 1;
     const leg = char.userData['leg' + side] as THREE.Group;
@@ -244,20 +474,21 @@ export function idleCharacter(
     (char.userData['foot' + side] as THREE.Group).rotation.set(0, 0, 0);
     (char.userData['knee' + side] as THREE.Group).rotation.set(seated ? Math.PI / 2 : 0, 0, 0);
     (char.userData['arm' + side] as THREE.Group).rotation.set(
-      seated ? -1.15 : 0,
+      seated ? -1.08 : 0,
       0,
-      sign * (seated ? 0.08 : 0.16) + breath * 0.012,
+      sign * (seated ? 0.06 : 0.14) + breath * 0.01,
     );
-    (char.userData['elbow' + side] as THREE.Group).rotation.set(seated ? -0.42 : -0.08, 0, 0);
+    (char.userData['elbow' + side] as THREE.Group).rotation.set(seated ? -0.48 : -0.1, 0, 0);
   }
   (char.userData.head as THREE.Group).rotation.set(
-    0,
-    reduced ? 0 : Math.sin(t * 0.5 + phase) * 0.07,
-    0,
+    seated ? 0.08 : 0,
+    reduced ? 0 : Math.sin(t * 0.48 + phase) * 0.08,
+    reduced ? 0 : Math.sin(t * 0.31 + phase) * 0.025,
   );
   posture(char, seated ? 1 : 0);
-  const blink = !reduced && (t + phase * 0.7) % 4.8 > 4.65;
+  const blink = !reduced && (t + phase * 0.7) % 4.6 > 4.46;
   (char.userData.eyes as THREE.Mesh[]).forEach((eye) => {
     eye.scale.y = blink ? 0.12 : 1;
   });
+  syncHumanRig(char);
 }

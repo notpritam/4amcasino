@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ArrowsClockwise, HandWaving, PersonSimpleRun } from '@phosphor-icons/react';
-import { buildCharacter, disposeObject, idleCharacter } from './character.ts';
+import { loadCasinoHDRI, onAssets3DReady } from './assets3d.ts';
+import { buildCharacter, disposeObject, idleCharacter, syncHumanRig } from './character.ts';
 import { EMOTES, type EmoteKind } from './emotes.ts';
-import type { Avatar3D } from './avatar.ts';
+import { resolveHumanLook, type Avatar3D } from './avatar.ts';
 
 export function CharacterPreview({ cfg }: { cfg: Avatar3D }) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -15,6 +16,8 @@ export function CharacterPreview({ cfg }: { cfg: Avatar3D }) {
   const rotateRef = useRef(false);
   rotateRef.current = rotate;
   const poseRef = useRef<{ kind: EmoteKind; start: number } | null>(null);
+  const look = resolveHumanLook(cfg);
+
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
@@ -27,43 +30,54 @@ export function CharacterPreview({ cfg }: { cfg: Avatar3D }) {
     }
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.3;
+    renderer.toneMappingExposure = 1.25;
     mount.appendChild(renderer.domElement);
+
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 30);
-    camera.position.set(0, 2.1, 5.6);
+    const stopHdri = loadCasinoHDRI(renderer, (envMap) => {
+      scene.environment = envMap;
+      scene.environmentIntensity = 0.85;
+    });
+
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 30);
+    camera.position.set(0, 1.55, 4.15);
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 1.3, 0);
+    controls.target.set(0, 1.15, 0);
     controls.enablePan = false;
-    controls.enableZoom = false;
+    controls.enableZoom = true;
+    controls.minDistance = 2.1;
+    controls.maxDistance = 5.4;
     controls.enableDamping = true;
-    controls.minPolarAngle = 0.8;
-    controls.maxPolarAngle = 1.8;
-    scene.add(new THREE.HemisphereLight(0xe5e4ff, 0x261533, 2));
+    controls.minPolarAngle = 0.7;
+    controls.maxPolarAngle = 1.82;
+
+    scene.add(new THREE.HemisphereLight(0xffe9cc, 0x1d1613, 1.1));
     for (const [color, intensity, position] of [
-      [0xffffff, 4, [2, 4, 3]],
-      [0xa78bfa, 5, [-3, 2, -2]],
-      [0x60a5fa, 2, [3, 1, -1]],
+      [0xfff0d6, 2.8, [2.2, 3.8, 3.2]],
+      [0xd4af37, 1.4, [-2.8, 2.2, -2.0]],
+      [0x7dd3fc, 0.9, [2.5, 1.6, -2.2]],
     ] as const) {
       const light = new THREE.DirectionalLight(color, intensity);
       light.position.set(position[0], position[1], position[2]);
       scene.add(light);
     }
+
     const pedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.8, 0.88, 0.12, 48),
-      new THREE.MeshStandardMaterial({ color: 0x29213e, metalness: 0.65, roughness: 0.3 }),
+      new THREE.CylinderGeometry(0.82, 0.9, 0.12, 48),
+      new THREE.MeshStandardMaterial({ color: 0x261a14, metalness: 0.25, roughness: 0.42 }),
     );
-    pedestal.position.y = -0.045;
+    pedestal.position.y = -0.06;
     scene.add(pedestal);
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.82, 0.015, 8, 64),
-      new THREE.MeshBasicMaterial({ color: 0xa78bfa }),
+      new THREE.TorusGeometry(0.84, 0.016, 10, 64),
+      new THREE.MeshStandardMaterial({ color: 0xc9a35d, metalness: 0.85, roughness: 0.24 }),
     );
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = -0.025;
+    ring.position.y = -0.01;
     scene.add(ring);
+
     let character: THREE.Group | null = null;
-    let previous: Avatar3D | null = null;
+    let previousKey = '';
     let raf = 0;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     const size = () => {
@@ -77,19 +91,25 @@ export function CharacterPreview({ cfg }: { cfg: Avatar3D }) {
     const observer = new ResizeObserver(size);
     observer.observe(mount);
     size();
+    const unsubReady = onAssets3DReady(() => {
+      if (character) syncHumanRig(character);
+    });
+
     let last = performance.now();
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
       if (document.hidden) return;
-      if (previous !== cfgRef.current) {
+      const nextKey = JSON.stringify(cfgRef.current);
+      if (previousKey !== nextKey) {
         if (character) {
+          (character.userData.markDisposed as (() => void) | undefined)?.();
           scene.remove(character);
           disposeObject(character);
         }
-        previous = cfgRef.current;
-        character = buildCharacter(previous);
+        previousKey = nextKey;
+        character = buildCharacter(cfgRef.current);
         scene.add(character);
       }
       if (character) {
@@ -103,29 +123,34 @@ export function CharacterPreview({ cfg }: { cfg: Avatar3D }) {
           if (progress >= 1) poseRef.current = null;
           else if (def && !motion.matches) def.apply(character, progress, now / 1000);
         }
+        syncHumanRig(character);
       }
       controls.autoRotate = rotateRef.current && !motion.matches;
-      controls.autoRotateSpeed = 1.7;
+      controls.autoRotateSpeed = 1.6;
       controls.update(dt);
       renderer.render(scene, camera);
     };
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
+      unsubReady();
+      stopHdri();
       observer.disconnect();
       controls.dispose();
+      if (character) (character.userData.markDisposed as (() => void) | undefined)?.();
       disposeObject(scene);
       renderer.dispose();
       renderer.domElement.remove();
     };
   }, []);
+
   return (
     <div className="character-preview">
       <div
         ref={mountRef}
         className="character-preview-canvas"
         role="img"
-        aria-label={`Live ${cfg.head} character preview with ${cfg.hat === 'none' ? 'no hat' : cfg.hat}. Drag to rotate.`}
+        aria-label={`Live ${look.gender} character preview wearing ${look.outfit}. Drag to rotate or scroll to zoom.`}
       />
       {failed && (
         <p className="preview-fallback">
@@ -141,7 +166,7 @@ export function CharacterPreview({ cfg }: { cfg: Avatar3D }) {
         >
           <ArrowsClockwise size={17} />
         </button>
-        <span>Drag to explore</span>
+        <span>Drag to orbit · Scroll to zoom</span>
         <button
           type="button"
           title="Preview wave"
@@ -154,10 +179,10 @@ export function CharacterPreview({ cfg }: { cfg: Avatar3D }) {
         </button>
         <button
           type="button"
-          title="Preview dance"
-          aria-label="Preview dance"
+          title="Preview celebrate"
+          aria-label="Preview celebrate"
           onClick={() => {
-            poseRef.current = { kind: 'dance', start: performance.now() };
+            poseRef.current = { kind: 'celebrate', start: performance.now() };
           }}
         >
           <PersonSimpleRun size={18} />

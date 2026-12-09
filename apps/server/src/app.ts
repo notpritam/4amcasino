@@ -108,11 +108,12 @@ export function createApp(
     void reply.headers({
       'content-security-policy': [
         "default-src 'self'",
-        "script-src 'self'",
+        "script-src 'self' 'wasm-unsafe-eval'",
+        "worker-src 'self' blob:",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
         "img-src 'self' data: blob:",
-        "connect-src 'self' ws: wss:",
+        "connect-src 'self' blob: ws: wss:",
         "frame-ancestors 'none'",
         "object-src 'none'",
         "base-uri 'none'",

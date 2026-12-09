@@ -47,6 +47,7 @@ import {
   CaretUp,
   Eye,
   EyeSlash,
+  BellRinging,
 } from '@phosphor-icons/react';
 import { BankControls } from '../../widgets/table/BankControls.tsx';
 import { LastHandStrip } from '../../widgets/table/LastHandStrip.tsx';
@@ -58,6 +59,8 @@ import { publicCardsBySeat } from './publicTableCards.ts';
 import { soundsEnabled, setSoundsEnabled } from '../../shared/sounds.ts';
 import { parseAvatar } from './avatar.ts';
 import { buildCharacter, disposeObject, idleCharacter } from './character.ts';
+import { loadCasinoHDRI, onAssets3DReady } from './assets3d.ts';
+import { buildHostBriefing, createCasinoServer, type CasinoServerController } from './casinoServer.ts';
 import {
   buildChair,
   boardPlacement,
@@ -125,7 +128,8 @@ type WorldPick =
   | { kind: 'player'; seat: number; name: string; at: THREE.Vector3 }
   | { kind: 'self'; at: THREE.Vector3 }
   | { kind: 'cards' }
-  | { kind: 'board' };
+  | { kind: 'board' }
+  | { kind: 'host'; at: THREE.Vector3 };
 type WorldHint = { label: string; ring?: number } | null;
 
 const SUIT_GLYPHS = ['♣', '♦', '♥', '♠'];
@@ -169,7 +173,8 @@ function Table3DView({ table }: { table: TablePresentation }) {
   } | null>(null);
   const targetMenuRef = useRef(setTargetMenu);
   targetMenuRef.current = setTargetMenu;
-  const [panel, setPanel] = useState<'players' | 'help' | null>(null);
+  const [panel, setPanel] = useState<'players' | 'help' | 'host' | null>(null);
+  const casinoServerRef = useRef<CasinoServerController | null>(null);
   const [cameraView, setCameraView] = useState<CameraView>('Table');
   const cameraViewRef = useRef(cameraView);
   cameraViewRef.current = cameraView;
@@ -349,6 +354,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
     self: () => {},
     cards: () => {},
     board: () => {},
+    host: () => {},
   });
   worldActionsRef.current = {
     walk: (point) => {
@@ -377,6 +383,10 @@ function Table3DView({ table }: { table: TablePresentation }) {
       const home = mySeat === null ? { x: 0, z: 1 } : loungeSeat(mySeat);
       const reach = Math.hypot(home.x, home.z);
       flyRef.current?.([(home.x / reach) * 3.2, 7.4, (home.z / reach) * 3.2], [0, 1, 0]);
+    },
+    host: () => {
+      closePanels();
+      setPanel('host');
     },
   };
   const worldHintRef = useRef<(pick: WorldPick | null) => WorldHint>(() => null);
@@ -409,6 +419,8 @@ function Table3DView({ table }: { table: TablePresentation }) {
         return { label: 'Enlarge your cards' };
       case 'board':
         return { label: boardFocusRef.current ? 'Back to your view' : 'Look closer' };
+      case 'host':
+        return { label: 'Floor host · live table briefing', ring: 0.72 };
     }
   };
   useEffect(() => {
@@ -494,7 +506,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
     // the Blender-style setup: an environment map for image-based lighting,
     // filmic tone mapping, and a shadow-casting sun
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.18;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
@@ -503,7 +515,16 @@ function Table3DView({ table }: { table: TablePresentation }) {
     const environmentTarget = pmrem.fromScene(environmentScene, 0.04);
     environmentScene.dispose();
     scene.environment = environmentTarget.texture;
-    scene.environmentIntensity = 0.55;
+    scene.environmentIntensity = 0.58;
+    const disposeHDRI = loadCasinoHDRI(renderer, (envMap) => {
+      scene.environment = envMap;
+      scene.environmentIntensity = 0.78;
+      renderRequested = true;
+    });
+    const unsubAssets = onAssets3DReady(() => {
+      renderRequested = true;
+      renderer.shadowMap.needsUpdate = true;
+    });
     mount.appendChild(renderer.domElement);
     renderer.domElement.tabIndex = 0;
     renderer.domElement.setAttribute(
@@ -577,7 +598,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
     const sun = new THREE.DirectionalLight(0xffe0b3, 1.25);
     sun.position.set(7, 12, 5);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.left = -10;
     sun.shadow.camera.right = 10;
     sun.shadow.camera.top = 10;
@@ -714,6 +735,9 @@ function Table3DView({ table }: { table: TablePresentation }) {
     scene.add(sky);
     const tableLight = buildTableLight();
     scene.add(tableLight.rig);
+    const casinoServer = createCasinoServer();
+    scene.add(casinoServer.group);
+    casinoServerRef.current = casinoServer;
 
     /* everything live rebuilds into this group */
     const dynamic = new THREE.Group();
@@ -1020,7 +1044,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
         -((clientY - rect.top) / rect.height) * 2 + 1,
       );
       ray.setFromCamera(ndc, camera);
-      const hits = ray.intersectObjects([dynamic, tableModel, lounge], true);
+      const hits = ray.intersectObjects([dynamic, tableModel, lounge, casinoServer.group], true);
       const ground = (point: LoungePoint) => new THREE.Vector3(point.x, 0, point.z);
       for (const hit of hits) {
         let visible = true;
@@ -1030,6 +1054,8 @@ function Table3DView({ table }: { table: TablePresentation }) {
         let o: THREE.Object3D | null = hit.object;
         while (o) {
           const data = o.userData;
+          if (data.casinoServer)
+            return { kind: 'host', at: casinoServer.group.position.clone().setY(0) };
           if (data.myCards) return { kind: 'cards' };
           if (data.boardCard || data.potInfo) return { kind: 'board' };
           if (data.selfChar) return { kind: 'self', at: o.position.clone().setY(0) };
@@ -1134,6 +1160,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
         targetMenuRef.current({ seat: pick.seat, name: pick.name, x: e.clientX, y: e.clientY });
       else if (pick.kind === 'self') actions.self();
       else if (pick.kind === 'cards') actions.cards();
+      else if (pick.kind === 'host') actions.host();
       else actions.board();
       hoverChanged = true;
     };
@@ -1238,7 +1265,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
             if (char.userData.userId !== p.userId) motions.remove(p.seat!);
             disposeDeep(char);
           }
-          char = buildCharacter(cfg, folded && !p.sittingOut);
+          char = buildCharacter(cfg, folded && !p.sittingOut, p.userId);
           char.userData.signature = signature;
           char.userData.userId = p.userId;
           char.position.copy(position);
@@ -1645,6 +1672,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
       }
       sky.position.copy(camera.position);
       tableLight.drift(t);
+      casinoServer.tick(dt, nowMs / 1000, motion.matches);
       if (hoverChanged || (hoverAt && wasDirty)) applyHover();
 
       if (!keyboardAccessRef.current.maySend) clearNavigation();
@@ -1713,6 +1741,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
         }
         travelling ||= moving;
         motions.layer(char, key, nowMs, motion.matches, moving);
+        (char.userData.syncRig as (() => void) | undefined)?.();
         homeBySeat.set(key, new THREE.Vector3(pose.x, 0, pose.z));
         worldPositionsRef.current.set(key, { x: pose.x, z: pose.z });
         if (id === useStore.getState().auth.userId) {
@@ -1916,6 +1945,9 @@ function Table3DView({ table }: { table: TablePresentation }) {
         }
       });
       turnArrow.visible = !!turnArrow.userData.active && !overhead;
+      const chandelier = tableLight.rig.getObjectByName('grand-chandelier');
+      if (chandelier) chandelier.visible = !overhead;
+      casinoServer.bubble.visible = !overhead;
       if (
         !motion.matches ||
         wasDirty ||
@@ -1954,6 +1986,10 @@ function Table3DView({ table }: { table: TablePresentation }) {
       renderer.domElement.removeEventListener('pointerleave', clearHover);
       renderer.domElement.removeEventListener('dblclick', onDouble);
       unsub();
+      unsubAssets();
+      disposeHDRI();
+      casinoServerRef.current = null;
+      casinoServer.dispose();
       ro.disconnect();
       controls.dispose();
       video?.removeEventListener('loadeddata', resetVideoTexture);
@@ -1970,6 +2006,33 @@ function Table3DView({ table }: { table: TablePresentation }) {
   }, [roomId]);
 
   const pot = hand.betting?.seats.reduce((total, seat) => total + seat.total, 0) ?? 0;
+  const allInNames = (hand.betting?.seats ?? [])
+    .filter((s) => s.allIn && !s.folded)
+    .map(
+      (s) =>
+        activeRoom?.players.find((p) => p.seat === s.seat)?.displayName ?? `Seat ${s.seat + 1}`,
+    );
+  const hostBriefing = buildHostBriefing({
+    players: activeRoom?.players ?? [],
+    tableSummary: activeRoom?.tableSummary,
+    activePot: handActive ? pot : 0,
+    allInNames: handActive ? allInNames : [],
+  });
+  const hostKey = JSON.stringify(hostBriefing.announcements.map((a) => [a.id, a.headline, a.detail]));
+  useEffect(() => {
+    casinoServerRef.current?.updateBriefing(hostBriefing);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hostKey]);
+  const summonServer = () => {
+    const target =
+      myPositionRef.current ??
+      (mySeat !== null ? loungeSeat(mySeat) : { x: 0, z: 4.5 });
+    casinoServerRef.current?.summonTo(target);
+    setPanel(null);
+    setReaction('Floor host is heading over');
+    clearTimeout(reactionTimer.current);
+    reactionTimer.current = setTimeout(() => setReaction(''), 2400);
+  };
   const actingName = activeRoom?.players.find(
     (player) => player.seat === hand.betting?.toAct,
   )?.displayName;
@@ -2060,6 +2123,19 @@ function Table3DView({ table }: { table: TablePresentation }) {
         <div className="lounge-room-tools lounge-glass">
           {!table.amSpectator && <BankControls roomId={roomId!} mode="hub" />}
           {table.voiceControl}
+          <button
+            className={cn('lounge-icon host-trigger', panel === 'host' && 'active')}
+            aria-label="Floor host table briefing"
+            title="Floor host briefing"
+            aria-expanded={panel === 'host'}
+            onClick={() => {
+              const next = panel === 'host' ? null : 'host';
+              closePanels();
+              setPanel(next);
+            }}
+          >
+            <BellRinging size={20} />
+          </button>
           <button
             className="lounge-icon chat-trigger"
             aria-label={
@@ -2254,6 +2330,89 @@ function Table3DView({ table }: { table: TablePresentation }) {
           </div>
         )}
         {customizeOpen && <Wardrobe initial={parseAvatar(me?.avatar3d)} onClose={closeStudio} />}
+        {panel === 'host' && (
+          <section className="lounge-panel host-panel" aria-label="Floor host table briefing">
+            <div className="panel-heading">
+              <div>
+                <h2>Floor Host</h2>
+                <p>Live updates from the salon floor</p>
+              </div>
+              <button
+                className="lounge-icon"
+                aria-label="Close floor host briefing"
+                onClick={() => setPanel(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="host-stat-grid">
+              <div className="host-stat-card">
+                <span className="host-stat-label">Chip leader</span>
+                <strong>
+                  {hostBriefing.chipLeader ? hostBriefing.chipLeader.name : 'No leader yet'}
+                </strong>
+                <small>
+                  {hostBriefing.chipLeader
+                    ? `${chips(hostBriefing.chipLeader.stack)} chips`
+                    : 'Waiting for players'}
+                </small>
+              </div>
+              <div className="host-stat-card">
+                <span className="host-stat-label">Last pot won</span>
+                <strong>
+                  {hostBriefing.lastPot
+                    ? `${chips(hostBriefing.lastPot.pot)} chips`
+                    : 'No hands yet'}
+                </strong>
+                <small>
+                  {hostBriefing.lastPot
+                    ? `${hostBriefing.lastPot.winnerNames.join(' & ')}${
+                        hostBriefing.lastPot.handName ? ` · ${hostBriefing.lastPot.handName}` : ''
+                      }`
+                    : 'Deal to start the ledger'}
+                </small>
+              </div>
+              {hostBriefing.biggestPot && (
+                <div className="host-stat-card">
+                  <span className="host-stat-label">Biggest pot</span>
+                  <strong>{chips(hostBriefing.biggestPot.pot)} chips</strong>
+                  <small>
+                    {hostBriefing.biggestPot.winnerNames.join(' & ')}
+                    {hostBriefing.biggestPot.handName
+                      ? ` · ${hostBriefing.biggestPot.handName}`
+                      : ''}
+                  </small>
+                </div>
+              )}
+              {hostBriefing.streak && (
+                <div className="host-stat-card">
+                  <span className="host-stat-label">Hot streak</span>
+                  <strong>{hostBriefing.streak.name}</strong>
+                  <small>{hostBriefing.streak.count} pots in a row</small>
+                </div>
+              )}
+            </div>
+            <div className="host-feed">
+              {hostBriefing.announcements.map((item) => (
+                <div className="host-feed-row" key={item.id}>
+                  <span className="host-feed-tag" style={{ color: item.accent }}>
+                    {item.tag}
+                  </span>
+                  <div className="host-feed-copy">
+                    <b>{item.headline}</b>
+                    <span>{item.detail}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="host-panel-actions">
+              <button className="lounge-button primary" onClick={summonServer}>
+                <BellRinging size={17} />
+                Call server to seat
+              </button>
+            </div>
+          </section>
+        )}
         {panel === 'players' && (
           <section className="lounge-panel players-panel" aria-label="Players at the table">
             <div className="panel-heading">
@@ -2438,6 +2597,10 @@ function Table3DView({ table }: { table: TablePresentation }) {
           <button className="lounge-button" onClick={() => fromMenu(() => setCustomizeOpen(true))}>
             <SlidersHorizontal size={18} />
             Your character
+          </button>
+          <button className="lounge-button" onClick={() => fromMenu(() => setPanel('host'))}>
+            <BellRinging size={18} />
+            Floor host
           </button>
           <button className="lounge-button" onClick={() => fromMenu(() => setPanel('players'))}>
             <Users size={18} />

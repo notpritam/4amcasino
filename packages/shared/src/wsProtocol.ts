@@ -231,6 +231,22 @@ export interface RoomStatePlayer {
   avatar3d: string | null;
 }
 
+export interface TablePotSummary {
+  handId: string;
+  pot: number;
+  winnerNames: string[];
+  winnerSeats: number[];
+  handName?: string;
+  ts: number;
+}
+
+export interface TableSummary {
+  handsPlayed: number;
+  lastPot: TablePotSummary | null;
+  biggestPot: TablePotSummary | null;
+  streak: { userId: number; name: string; seat: number; count: number } | null;
+}
+
 export type ServerMsg =
   | { t: 'hello'; serverPublicKey: string }
   | {
@@ -264,6 +280,7 @@ export type ServerMsg =
       autoDealAt?: number | null;
       autoDealPaused?: boolean;
       readyCheck?: { deadlineTs: number; eligible: number[]; ready: number[] } | null;
+      tableSummary?: TableSummary;
     }
   | { t: 'lounge_presence'; roomId: string; userId: number; position: LoungePosition | null }
   | { t: 'error'; message: string }

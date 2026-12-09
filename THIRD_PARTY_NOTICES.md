@@ -39,3 +39,9 @@ The self-hosted variable Inter Latin font is licensed under SIL Open Font Licens
 
 `@remixicon/react` is used for the shared sidebar and settings navigation. Its
 license is distributed with the installed package.
+
+## 3D Lounge Assets (CC0 1.0 Public Domain)
+
+- **Human character rigs, skins, outfits, hair, hats, and eyewear** (`apps/web/public/3d/models/human_*.glb`, `apps/web/public/3d/textures/skins/`): Generated via [MPFB2 / MakeHuman](https://static.makehumancommunity.org/mpfb.html) using MakeHuman CC0 system and community packs (`makehuman_system_assets`, `suits01`, `skins01`, `skins02`, `hats01`, `glasses01`, `bodyparts04`, `bodyparts05`) — CC0 1.0 Universal.
+- **Casino furniture, chandelier, props, PBR textures & HDRI environment** (`apps/web/public/3d/models/props/`, `apps/web/public/3d/textures/`, `apps/web/public/3d/env/warm_bar_1k.hdr`): [Poly Haven](https://polyhaven.com/) — CC0 1.0 Universal.
+- **Draco 3D geometry decoder** (`apps/web/public/draco/`): Google Draco (Apache-2.0, bundled via `three`).

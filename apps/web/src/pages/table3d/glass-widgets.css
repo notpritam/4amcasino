@@ -445,7 +445,8 @@
 }
 .players-panel,
 .help-panel,
-.reactions-panel {
+.reactions-panel,
+.host-panel {
   top: var(--hud-world-top);
   bottom: auto;
   right: var(--hud-right);
@@ -622,7 +623,8 @@
   .wardrobe,
   .players-panel,
   .help-panel,
-  .reactions-panel {
+  .reactions-panel,
+  .host-panel {
     width: 380px;
   }
   .lounge-game-prompt {

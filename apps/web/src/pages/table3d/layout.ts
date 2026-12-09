@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { loungeSeat } from '@4am/shared';
+import { getCachedCasinoProp, loadCasinoProp, loadPBRMaps } from './assets3d';
 
 /** Physical seats never redistribute when someone joins or leaves. */
 export function seatPlacement(seat: number, anchor = 0) {
@@ -12,12 +13,22 @@ export function seatPlacement(seat: number, anchor = 0) {
 
 export function buildChair() {
   const chair = new THREE.Group();
-  const leather = new THREE.MeshStandardMaterial({ color: 0x263c3b, roughness: 0.72 });
-  const brass = new THREE.MeshStandardMaterial({
-    color: 0x96794f,
-    metalness: 0.72,
-    roughness: 0.34,
+  const leatherMaps = loadPBRMaps('brown_leather', 2, 2);
+  const leather = new THREE.MeshStandardMaterial({
+    color: leatherMaps.map ? 0x6f4b34 : 0x3b281d,
+    map: leatherMaps.map ?? null,
+    normalMap: leatherMaps.normalMap ?? null,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: leatherMaps.roughnessMap ?? null,
+    roughness: 0.62,
+    metalness: 0.04,
   });
+  const brass = new THREE.MeshStandardMaterial({
+    color: 0xc29e5e,
+    metalness: 0.84,
+    roughness: 0.28,
+  });
+  const placeholders: THREE.Mesh[] = [];
   const add = (
     geometry: THREE.BufferGeometry,
     material: THREE.Material,
@@ -29,11 +40,39 @@ export function buildChair() {
     mesh.position.set(x, y, z);
     mesh.castShadow = mesh.receiveShadow = true;
     chair.add(mesh);
+    placeholders.push(mesh);
   };
+  // children[0] (seat cushion, max.y = 0.61) and children[1] (backrest) stay in place
+  // for seating/orientation math and fall back cleanly in headless environments.
   add(new RoundedBoxGeometry(0.83, 0.12, 0.65, 3, 0.06), leather, 0, 0.55, -0.015);
   add(new RoundedBoxGeometry(0.86, 0.65, 0.14, 3, 0.065), leather, 0, 0.92, -0.32);
   add(new THREE.CylinderGeometry(0.065, 0.09, 0.47, 12), brass, 0, 0.27, -0.04);
   add(new THREE.CylinderGeometry(0.35, 0.38, 0.045, 24), brass, 0, 0.025, -0.04);
+
+  const mountArmchair = (prop: THREE.Object3D) => {
+    // ArmChair_01 faces +Z in glTF, grounded at y = 0, native height ~1.065m.
+    prop.scale.set(1.16, 1.15, 1.14);
+    prop.position.set(0, 0, -0.04);
+    prop.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      }
+    });
+    chair.add(prop);
+    for (const p of placeholders) p.visible = false;
+  };
+  const cached = getCachedCasinoProp('armchair');
+  if (cached) {
+    mountArmchair(cached);
+  } else {
+    void loadCasinoProp('armchair').then((prop) => {
+      if (!prop || !chair.parent) return;
+      mountArmchair(prop);
+    });
+  }
+
   return chair;
 }
 

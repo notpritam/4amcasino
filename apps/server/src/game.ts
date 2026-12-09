@@ -22,6 +22,7 @@ import {
   awardPots,
   computePots,
   commissionForPot,
+  describeScore,
   evaluate7,
   nextStreet,
   startHand,
@@ -36,6 +37,7 @@ import {
   availableLoungePoint,
   LOUNGE_DESTINATIONS,
   type LoungePosition,
+  type TableSummary,
 } from '@4am/shared';
 import type { DB } from './db.js';
 import { appendLedger } from './ledger.js';
@@ -154,6 +156,7 @@ export class GameRoom {
   private shown = new Map<number, CardId[]>();
   private shownHandId: string | null = null;
   private lastHandShow: ShowSnapshot | null = null;
+  private tableSummary: TableSummary | null = null;
   private peekOffers = new Map<
     string,
     { handId: string; fromUserId: number; targetSeat: number; amount: number }
@@ -507,6 +510,7 @@ export class GameRoom {
             ready: [...this.readyCheck.ready],
           }
         : null,
+      tableSummary: this.tableSummary ?? undefined,
     };
     // spectators watch the table but never see the join code
     const memberIds = new Set(players.map((p) => p.userId));
@@ -784,6 +788,7 @@ export class GameRoom {
         activeHands.delete(this.roomId);
         this.lastButton = button;
         this.lastHandShow = this.hand?.showSnapshot() ?? null;
+        this.recordHandSummary(this.hand?.handOutcome() ?? null);
         this.hand = null;
         this.autoDealPaused = false;
         // showdown winners already revealed their cards: the 7-2 bounty applies now
@@ -798,6 +803,49 @@ export class GameRoom {
       },
     );
     this.hand.begin();
+  }
+
+  private recordHandSummary(
+    outcome: {
+      handId: string;
+      pot: number;
+      winners: { userId: number; name: string; seat: number; amount: number; handName?: string }[];
+      ts: number;
+    } | null,
+  ): void {
+    if (!outcome || outcome.pot <= 0 || outcome.winners.length === 0) return;
+    const prev = this.tableSummary ?? {
+      handsPlayed: 0,
+      lastPot: null,
+      biggestPot: null,
+      streak: null,
+    };
+    const potSummary = {
+      handId: outcome.handId,
+      pot: outcome.pot,
+      winnerNames: outcome.winners.map((w) => w.name),
+      winnerSeats: outcome.winners.map((w) => w.seat),
+      ...(outcome.winners[0]?.handName ? { handName: outcome.winners[0].handName } : {}),
+      ts: outcome.ts,
+    };
+    const biggestPot =
+      !prev.biggestPot || potSummary.pot >= prev.biggestPot.pot ? potSummary : prev.biggestPot;
+    let streak = prev.streak;
+    if (outcome.winners.length === 1) {
+      const w = outcome.winners[0]!;
+      streak =
+        prev.streak && prev.streak.userId === w.userId
+          ? { ...prev.streak, name: w.name, seat: w.seat, count: prev.streak.count + 1 }
+          : { userId: w.userId, name: w.name, seat: w.seat, count: 1 };
+    } else {
+      streak = null;
+    }
+    this.tableSummary = {
+      handsPlayed: prev.handsPlayed + 1,
+      lastPot: potSummary,
+      biggestPot,
+      streak,
+    };
   }
 
   /** Records a verified voluntary show and tells the table. Returns false when already shown. */
@@ -1399,6 +1447,40 @@ class Hand {
   }
 
   /** What GameRoom needs to keep verifying shows after this hand is gone. */
+  handOutcome(): {
+    handId: string;
+    pot: number;
+    winners: { userId: number; name: string; seat: number; amount: number; handName?: string }[];
+    ts: number;
+  } | null {
+    if (!this.settlement) return null;
+    const { awards, showdown } = this.settlement;
+    let pot = 0;
+    const winners: { userId: number; name: string; seat: number; amount: number; handName?: string }[] = [];
+    const scoreBySeat = new Map<number, number>();
+    if (showdown && showdown.t === 'showdown') {
+      for (const r of showdown.reveals) {
+        if (typeof r.score === 'number') scoreBySeat.set(r.seat, r.score);
+      }
+    }
+    for (const [seat, amount] of awards) {
+      if (amount <= 0) continue;
+      pot += amount;
+      const info = this.seats.find((s) => s.seat === seat);
+      if (!info) continue;
+      const score = scoreBySeat.get(seat);
+      winners.push({
+        userId: info.userId,
+        name: info.username,
+        seat,
+        amount,
+        ...(score !== undefined ? { handName: describeScore(score) } : {}),
+      });
+    }
+    winners.sort((a, b) => b.amount - a.amount);
+    return { handId: this.id, pot, winners, ts: Date.now() };
+  }
+
   showSnapshot(): ShowSnapshot {
     const bySeat = new Map<number, SnapshotSeat>();
     for (let k = 0; k < this.n; k++) {

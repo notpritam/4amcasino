@@ -115,5 +115,6 @@ export class CharacterMotions {
         nodes[i]!.quaternion.copy(base[i]!.rotation);
       }
     }
+  (char.userData.syncRig as (() => void) | undefined)?.();
   }
 }

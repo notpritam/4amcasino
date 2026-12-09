@@ -64,4 +64,5 @@ export function walkPose(char: THREE.Group, distance: number, reduced = false) {
       Math.sin((cycle + offset) * Math.PI * 2) * 0.36;
     (char.userData['elbow' + side] as THREE.Group).rotation.x = -0.3;
   }
+  (char.userData.syncRig as (() => void) | undefined)?.();
 }

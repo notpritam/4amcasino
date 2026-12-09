@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { loadCasinoProp, loadPBRMaps, type CasinoPropName } from './assets3d';
 
 /** Cut away perimeter architecture only when the camera looks through it into the room. */
 export function createLoungeCutaway(room: THREE.Group) {
@@ -30,27 +31,132 @@ export function createLoungeCutaway(room: THREE.Group) {
   };
 }
 
-/** An open-roof lounge. All tall furnishings are outside the playing area. */
+function attachProp(
+  parent: THREE.Object3D,
+  name: CasinoPropName,
+  pos: [number, number, number],
+  rotY = 0,
+  scale: number | [number, number, number] = 1,
+  onAttached?: (prop: THREE.Object3D) => void,
+) {
+  void loadCasinoProp(name).then((prop) => {
+    if (!prop) return;
+    prop.position.set(pos[0], pos[1], pos[2]);
+    prop.rotation.y = rotY;
+    if (Array.isArray(scale)) prop.scale.set(scale[0], scale[1], scale[2]);
+    else prop.scale.setScalar(scale);
+    parent.add(prop);
+    onAttached?.(prop);
+  });
+}
+
+/** An open-roof luxury midnight casino salon. All tall furnishings stay outside the playing area. */
 export function buildLounge() {
   const room = new THREE.Group();
   room.name = 'midnight-lounge';
+
+  const parquetMaps = loadPBRMaps('herringbone_parquet', 16, 16, 8);
+  const walnutMaps = loadPBRMaps('black_walnut_veneer_01', 2, 2, 4);
+  const darkWoodMaps = loadPBRMaps('dark_wood', 3, 2, 4);
+  const marbleMaps = loadPBRMaps('marble_01', 2, 1, 4);
+  const velvetMaps = loadPBRMaps('velour_velvet', 3, 3, 4);
+  const rugMaps = loadPBRMaps('poly_wool_herringbone', 7, 5, 8);
+
   const material = (color: number, roughness = 0.8, metalness = 0) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness });
-  const walnut = material(0x392820),
-    wall = material(0x142b30),
-    brass = material(0xb39560, 0.38, 0.72);
-  const stone = material(0x252d2d),
-    fabric = material(0x24433f),
-    leaf = material(0x31584a);
-  const upholstery = material(0x69766a),
-    cushion = material(0x9c7050);
-  const softGlow = new THREE.MeshBasicMaterial({ color: 0xffce87 });
+
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: parquetMaps.map ? 0x9b7a5e : 0x3a281e,
+    map: parquetMaps.map ?? null,
+    normalMap: parquetMaps.normalMap ?? null,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: parquetMaps.roughnessMap ?? null,
+    roughness: 0.42,
+    metalness: 0.05,
+  });
+
+  const walnut = new THREE.MeshStandardMaterial({
+    color: walnutMaps.map ? 0x856046 : 0x39251b,
+    map: walnutMaps.map ?? null,
+    normalMap: walnutMaps.normalMap ?? null,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: walnutMaps.roughnessMap ?? null,
+    roughness: 0.46,
+    metalness: 0.06,
+  });
+
+  const darkMahogany = new THREE.MeshStandardMaterial({
+    color: darkWoodMaps.map ? 0x6f4730 : 0x2c1a12,
+    map: darkWoodMaps.map ?? null,
+    normalMap: darkWoodMaps.normalMap ?? null,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughnessMap: darkWoodMaps.roughnessMap ?? null,
+    roughness: 0.36,
+    metalness: 0.08,
+  });
+
+  const marble = new THREE.MeshStandardMaterial({
+    color: marbleMaps.map ? 0xe5dfd5 : 0x353b3b,
+    map: marbleMaps.map ?? null,
+    normalMap: marbleMaps.normalMap ?? null,
+    normalScale: new THREE.Vector2(0.35, 0.35),
+    roughnessMap: marbleMaps.roughnessMap ?? null,
+    roughness: 0.22,
+    metalness: 0.08,
+  });
+
+  const wall = new THREE.MeshStandardMaterial({
+    color: velvetMaps.map ? 0x1e3536 : 0x132629,
+    map: velvetMaps.map ?? null,
+    normalMap: velvetMaps.normalMap ?? null,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+
+  const crimsonVelvet = new THREE.MeshStandardMaterial({
+    color: velvetMaps.map ? 0x6e242c : 0x4b181f,
+    map: velvetMaps.map ?? null,
+    normalMap: velvetMaps.normalMap ?? null,
+    normalScale: new THREE.Vector2(0.6, 0.6),
+    roughness: 0.9,
+    metalness: 0.02,
+  });
+
+  const rugMat = new THREE.MeshStandardMaterial({
+    color: rugMaps.map ? 0x223e3a : 0x182d2b,
+    map: rugMaps.map ?? null,
+    normalMap: rugMaps.normalMap ?? null,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: rugMaps.roughnessMap ?? null,
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+
+  const brass = new THREE.MeshStandardMaterial({
+    color: 0xd0a962,
+    roughness: 0.26,
+    metalness: 0.88,
+  });
+  const antiqueBronze = new THREE.MeshStandardMaterial({
+    color: 0x6c5433,
+    roughness: 0.38,
+    metalness: 0.78,
+  });
+  const stone = material(0x222929, 0.45, 0.12);
+  const fabric = material(0x213d39, 0.86);
+  const upholstery = material(0x52392d, 0.78);
+  const cushion = material(0x8e6142, 0.82);
+
+  const softGlow = new THREE.MeshBasicMaterial({ color: 0xffd28e });
   const coolGlow = new THREE.MeshBasicMaterial({ color: 0x93c5d5 });
   const glow = new THREE.MeshStandardMaterial({
-    color: 0xffe3aa,
-    emissive: 0xffd28a,
-    emissiveIntensity: 0.7,
+    color: 0xffe6b6,
+    emissive: 0xffc978,
+    emissiveIntensity: 1.15,
+    roughness: 0.35,
   });
+
   const add = (
     geometry: THREE.BufferGeometry,
     mat: THREE.Material,
@@ -68,44 +174,42 @@ export function buildLounge() {
   };
   const box = (x: number, y: number, z: number, radius = 0.04) =>
     new RoundedBoxGeometry(x, y, z, 2, radius);
-  const foundation = add(new THREE.PlaneGeometry(60, 60), walnut, 0, -0.085, 0);
-  foundation.userData.walkFloor = true;
-  foundation.castShadow = false;
-  foundation.rotation.x = -Math.PI / 2;
-  // Instanced floorboards keep the architectural detail inexpensive.
-  const boards = new THREE.InstancedMesh(new THREE.BoxGeometry(2.98, 0.08, 0.48), walnut, 1760);
-  const transform = new THREE.Object3D();
-  for (let i = 0; i < 1760; i++) {
-    transform.position.set(
-      ((i % 20) - 9.5) * 3 + (Math.floor(i / 20) % 2) * 1.5,
-      -0.04,
-      (Math.floor(i / 20) - 43.5) * 0.5,
-    );
-    transform.updateMatrix();
-    boards.setMatrixAt(i, transform.matrix);
-    boards.setColorAt(i, new THREE.Color().setHSL(0.065, 0.27, 0.23 + ((i * 17) % 7) * 0.009));
-  }
-  boards.receiveShadow = true;
-  boards.userData.walkFloor = true;
-  room.add(boards);
-  const rug = add(new THREE.CircleGeometry(1, 80), material(0x192c30), 0, 0.005, 0);
+
+  // Seamless PBR herringbone hardwood salon floor.
+  const floor = add(new THREE.PlaneGeometry(60, 60), floorMat, 0, -0.002, 0);
+  floor.userData.walkFloor = true;
+  floor.castShadow = false;
+  floor.rotation.x = -Math.PI / 2;
+
+  // Plush woven oval carpet framing the poker table & chairs.
+  const rug = add(new THREE.CircleGeometry(1, 96), rugMat, 0, 0.004, 0);
   rug.rotation.x = -Math.PI / 2;
-  rug.scale.set(7.5, 5.8, 1);
+  rug.scale.set(7.55, 5.85, 1);
   rug.userData.walkFloor = true;
   rug.castShadow = false;
-  // Low wainscot and slim window frames leave the skyline visible from table height.
-  add(box(27, 1.2, 0.25), wall, 0, 0.6, -8.7);
-  add(box(27, 0.045, 0.3), brass, 0, 1.2, -8.65);
-  // Layered skyline, with every lit window in one instanced draw call.
+
+  // Outer crimson carpet border ring for Monte Carlo VIP contrast.
+  const rugBorder = add(new THREE.RingGeometry(0.955, 1, 96), crimsonVelvet, 0, 0.006, 0);
+  rugBorder.rotation.x = -Math.PI / 2;
+  rugBorder.scale.set(7.55, 5.85, 1);
+  rugBorder.userData.walkFloor = true;
+  rugBorder.castShadow = false;
+
+  // North panoramic wainscot, brass sill & dark window mullions overlooking the midnight skyline.
+  add(box(27, 1.2, 0.25), walnut, 0, 0.6, -8.7);
+  add(box(27, 0.055, 0.32), brass, 0, 1.22, -8.65);
+
+  // Layered midnight city skyline with instanced warm/cool lit windows.
   const city = new THREE.Group();
   city.name = 'city-skyline';
-  const silhouettes = [material(0x132735), material(0x1b3341), material(0x27414c)];
+  const silhouettes = [material(0x0f202c), material(0x162b38), material(0x1e3642)];
+  const transform = new THREE.Object3D();
   const windows: THREE.Matrix4[] = [];
   const windowColors: THREE.Color[] = [];
   for (let layer = 0; layer < 3; layer++) {
     for (let i = 0; i < 28; i++) {
       const x = (i - 13.5) * 1.55 + (layer % 2) * 0.65;
-      const h = 1.7 + ((i * 13 + layer * 7) % 17) * 0.3;
+      const h = 1.7 + ((i * 13 + layer * 7) % 17) * 0.34;
       const z = -21 + layer * 3.6;
       const w = 0.85 + (i % 3) * 0.22;
       add(new THREE.BoxGeometry(w, h, 0.6), silhouettes[layer]!, x, h / 2 + 0.9, z, city);
@@ -119,7 +223,7 @@ export function buildLounge() {
           transform.position.set(x + (col - 1) * 0.23, 1.08 + row * 0.35, z + 0.31);
           transform.updateMatrix();
           windows.push(transform.matrix.clone());
-          windowColors.push(new THREE.Color((i + row + col) % 4 ? 0xe7bb81 : 0x8fc2d2));
+          windowColors.push(new THREE.Color((i + row + col) % 4 ? 0xf2c588 : 0x8fc2d2));
         }
       }
     }
@@ -135,77 +239,135 @@ export function buildLounge() {
   });
   city.add(cityWindows);
   room.add(city);
-  // A perimeter portal frames the view without a ceiling over the table.
-  add(box(27, 0.28, 0.5), walnut, 0, 6.7, -8.7);
+
+  // Perimeter walnut portal framing the skyline (strictly outside table overhead space).
+  add(box(27, 0.3, 0.52), walnut, 0, 6.72, -8.7);
   add(box(26.4, 0.04, 0.06), softGlow, 0, 6.53, -8.4);
+
+  // Velvet casino drapes framing the panoramic windows at far left and right.
   for (const side of [-1, 1]) {
-    add(box(0.45, 6.7, 0.55), walnut, side * 12, 3.35, -8.6);
-    add(box(0.035, 5.8, 0.03), softGlow, side * 11.75, 3.1, -8.29);
-    add(box(0.25, 3.8, 16), wall, side * 11.75, 1.9, -0.2);
-    add(box(0.31, 0.07, 16), brass, side * 11.73, 3.8, -0.2);
-    add(box(0.03, 0.045, 15.6), softGlow, side * 11.58, 0.18, -0.2);
-    for (let i = 0; i < 36; i++)
-      add(new THREE.BoxGeometry(0.06, 1.35, 0.035), walnut, side * 11.59, 0.92, -7.5 + i * 0.42);
-    // Upholstered wall alcoves and luminous brass sconces behind each sofa.
+    for (let fold = 0; fold < 4; fold++) {
+      const drape = add(
+        new THREE.CylinderGeometry(0.16, 0.2, 5.5, 12),
+        crimsonVelvet,
+        side * (11.15 - fold * 0.24),
+        3.85,
+        -8.48 + (fold % 2) * 0.06,
+      );
+      drape.castShadow = false;
+    }
+  }
+
+  // East & West walnut-paneled salon walls with brass sconces & museum framed art.
+  for (const side of [-1, 1]) {
+    const wallGroup = new THREE.Group();
+    wallGroup.name = side < 0 ? 'west-wall' : 'east-wall';
+    add(box(0.45, 6.7, 0.55), walnut, side * 12, 3.35, -8.6, wallGroup);
+    add(box(0.035, 5.8, 0.03), softGlow, side * 11.75, 3.1, -8.29, wallGroup);
+    add(box(0.28, 4.4, 16.4), wall, side * 11.75, 2.2, -0.2, wallGroup);
+    // Lower walnut wainscot & brass dado rail.
+    add(box(0.32, 1.35, 16.2), walnut, side * 11.68, 0.68, -0.2, wallGroup);
+    add(box(0.36, 0.07, 16.2), brass, side * 11.66, 1.38, -0.2, wallGroup);
+    add(box(0.34, 0.08, 16.4), brass, side * 11.72, 4.4, -0.2, wallGroup);
+    add(box(0.03, 0.045, 15.6), softGlow, side * 11.54, 0.16, -0.2, wallGroup);
+    // Fluted mahogany pilasters along the wainscot.
+    for (let i = 0; i < 24; i++) {
+      add(
+        new THREE.BoxGeometry(0.055, 1.24, 0.04),
+        darkMahogany,
+        side * 11.51,
+        0.72,
+        -7.2 + i * 0.62,
+        wallGroup,
+      );
+    }
+    // Warm recessed brass picture-gallery molding panels.
     for (let i = -1; i <= 1; i++) {
-      add(box(0.09, 1.85, 1.65, 0.1), upholstery, side * 11.56, 2.35, i * 1.85);
+      add(box(0.06, 2.1, 2.05, 0.04), antiqueBronze, side * 11.56, 2.8, i * 2.5, wallGroup);
+      add(box(0.08, 1.92, 1.88, 0.04), crimsonVelvet, side * 11.54, 2.8, i * 2.5, wallGroup);
     }
-    for (const z of [-3.5, 3.5]) {
-      add(box(0.12, 1.1, 0.28), brass, side * 11.49, 2.6, z);
-      add(box(0.15, 0.75, 0.13), softGlow, side * 11.39, 2.6, z);
+    // Framed oil-painting props hung inside the gallery panels.
+    const artRotY = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+    attachProp(wallGroup, 'frame_2', [side * 11.44, 2.85, 0], artRotY, 2.0);
+    attachProp(wallGroup, 'frame_1', [side * 11.46, 2.85, -2.5], artRotY, 2.15);
+    attachProp(wallGroup, 'frame_1', [side * 11.46, 2.85, 2.5], artRotY, 2.15);
+
+    // Ornate brass wall sconces flanking the gallery.
+    for (const z of [-4.2, 4.2]) {
+      add(box(0.12, 1.15, 0.28), brass, side * 11.49, 2.75, z, wallGroup);
+      add(box(0.15, 0.78, 0.13), glow, side * 11.39, 2.75, z, wallGroup);
     }
-    const seatingLight = new THREE.PointLight(0xffca8c, 16, 9, 2);
-    seatingLight.position.set(side * 10.5, 3.2, 0);
+    room.add(wallGroup);
+
+    const seatingLight = new THREE.PointLight(0xffca8c, 20, 11, 2);
+    seatingLight.position.set(side * 10.2, 3.4, 0);
     room.add(seatingLight);
   }
+
   for (let i = -3; i <= 3; i++) add(box(0.065, 6.8, 0.12), brass, i * 3.7, 3.7, -8.7);
   add(box(27, 0.06, 0.12), brass, 0, 5.7, -8.7);
+
+  // West & East VIP Lounge Alcoves: real Chesterfield/luxury sofas + coffee tables + candles + goblets + plants.
   for (const side of [-1, 1]) {
     const seating = new THREE.Group();
-    seating.position.set(side * 9, 0, 0);
-    seating.rotation.y = (side * Math.PI) / 2;
+    seating.position.set(side * 9.3, 0, 0);
+    seating.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
     seating.userData.loungePoint = { x: side * 7.1, z: 0 };
-    add(box(4.4, 0.3, 1.2, 0.12), fabric, 0, 0.58, 0, seating);
-    add(box(4.4, 0.7, 0.25, 0.12), fabric, 0, 1.02, -0.5, seating);
-    for (const x of [-1.7, 1.7]) add(box(0.1, 0.4, 0.65), brass, x, 0.25, 0, seating);
+
+    // Clean fallback sofa meshes hidden as soon as Poly Haven sofa.glb loads.
+    const fallbackParts: THREE.Mesh[] = [];
+    const addFallback = (
+      g: THREE.BufferGeometry,
+      m: THREE.Material,
+      x: number,
+      y: number,
+      z: number,
+    ) => {
+      const mesh = add(g, m, x, y, z, seating);
+      fallbackParts.push(mesh);
+      return mesh;
+    };
+    addFallback(box(4.2, 0.3, 1.15, 0.12), fabric, 0, 0.56, 0);
+    addFallback(box(4.2, 0.68, 0.24, 0.12), fabric, 0, 1.0, -0.48);
     for (let i = -1; i <= 1; i++) {
-      add(box(1.3, 0.16, 1, 0.07), upholstery, i * 1.35, 0.78, 0.05, seating);
-      const pillow = add(box(0.6, 0.54, 0.2, 0.12), cushion, i * 1.45, 1.06, -0.25, seating);
-      pillow.rotation.z = i * 0.12;
-      pillow.rotation.x = -0.15;
+      addFallback(box(1.25, 0.16, 0.96, 0.07), upholstery, i * 1.32, 0.76, 0.04);
     }
-    for (const x of [-2.05, 2.05]) add(box(0.22, 0.44, 1.15, 0.09), fabric, x, 0.95, 0, seating);
+
+    attachProp(seating, 'sofa', [0, 0, 0], 0, 1.48, () => {
+      for (const m of fallbackParts) m.visible = false;
+    });
+
+    // Coffee table + candelabra + crystal goblets in front of each VIP sofa.
+    attachProp(seating, 'coffee_table', [0, 0, 1.55], 0, 1.05);
+    attachProp(seating, 'candles', [-0.24, 0.515, 1.55], 0.25, 0.42);
+    attachProp(seating, 'goblets', [0.26, 0.515, 1.62], -0.4, 1.05);
+
     room.add(seating);
-    for (const z of [-5.8, 5.8]) {
+
+    // Lush Poly Haven parlor plants in the alcoves & corners.
+    for (const z of [-5.8, 5.6]) {
       if (side === 1 && z < 0) continue;
-      const x = side * 8.2;
-      add(new THREE.CylinderGeometry(0.45, 0.32, 0.75, 24), stone, x, 0.38, z);
-      for (let i = 0; i < 7; i++) {
-        const angle = i * 2.4;
-        const foliage = add(
-          new THREE.SphereGeometry(0.3, 12, 8),
-          leaf,
-          x + Math.cos(angle) * 0.32,
-          1.15 + (i % 3) * 0.26,
-          z + Math.sin(angle) * 0.32,
-        );
-        foliage.scale.set(0.6, 2, 0.65);
-        foliage.rotation.z = Math.cos(angle) * 0.4;
-      }
+      attachProp(room, 'plant', [side * 8.6, 0, z], z * 0.7, 1.42);
     }
+
+    // Warm brass floor torchieres flanking the panoramic skyline.
     const lx = side * 6.8;
-    add(new THREE.CylinderGeometry(0.34, 0.4, 0.05, 24), brass, lx, 0.03, -6.5);
+    add(new THREE.CylinderGeometry(0.32, 0.38, 0.05, 24), brass, lx, 0.03, -6.5);
     add(new THREE.CylinderGeometry(0.025, 0.025, 2.7, 12), brass, lx, 1.38, -6.5);
-    add(new THREE.CylinderGeometry(0.38, 0.6, 0.6, 32, 1, true), glow, lx, 2.55, -6.5);
-    const light = new THREE.PointLight(0xffd6a0, 17, 8, 2);
-    light.position.set(lx, 2.3, -6.5);
+    add(new THREE.CylinderGeometry(0.36, 0.56, 0.58, 32, 1, true), glow, lx, 2.55, -6.5);
+    const light = new THREE.PointLight(0xffd296, 20, 9.5, 2);
+    light.position.set(lx, 2.35, -6.5);
     room.add(light);
   }
-  // An actual screen and media cabinet, behind the table and clear from overhead.
+
+  // Vintage grandfather clock in the west VIP corner.
+  attachProp(room, 'clock', [-10.5, 0, -6.8], Math.PI * 0.22, 1.15);
+
+  // Media screen and walnut-and-marble credenza behind the table (clear from overhead).
   const tv = new THREE.Group();
   tv.userData.loungeSpot = 'tv';
-  add(box(6.15, 3.65, 0.2, 0.1), stone, 0, 2.9, -8.38, tv);
-  add(box(6.25, 0.045, 0.24), brass, 0, 1.08, -8.34, tv);
+  add(box(6.18, 3.68, 0.2, 0.1), stone, 0, 2.9, -8.38, tv);
+  add(box(6.28, 0.05, 0.25), brass, 0, 1.08, -8.34, tv);
   const screen = add(
     new THREE.PlaneGeometry(5.8, 3.2625),
     new THREE.MeshBasicMaterial({ color: 0xffffff }),
@@ -215,90 +377,82 @@ export function buildLounge() {
     tv,
   );
   screen.name = 'lounge-tv-screen';
-  add(box(6.6, 0.55, 0.85, 0.08), walnut, 0, 0.38, -8.45, tv);
+  add(box(6.7, 0.54, 0.85, 0.08), walnut, 0, 0.36, -8.45, tv);
+  add(box(6.8, 0.055, 0.9, 0.03), marble, 0, 0.65, -8.45, tv);
   for (const side of [-1, 1]) {
-    add(box(0.35, 0.72, 0.32), stone, side * 3.55, 0.65, -8.25, tv);
+    add(box(0.35, 0.72, 0.32), darkMahogany, side * 3.6, 0.65, -8.25, tv);
     add(
       new THREE.CylinderGeometry(0.095, 0.095, 0.018, 20),
       brass,
-      side * 3.55,
+      side * 3.6,
       0.83,
       -8.07,
       tv,
     ).rotation.x = Math.PI / 2;
   }
   room.add(tv);
+
+  // Luxury Casino Cocktail Bar (walnut fluted counter, veined marble top, brass stools & stocked shelves).
   const counter = new THREE.Group();
   counter.userData.loungeSpot = 'bar';
-  add(box(3.4, 1.1, 1.1, 0.08), walnut, 9.2, 0.55, -6.2, counter);
-  add(box(3.65, 0.12, 1.3, 0.06), stone, 9.2, 1.16, -6.2, counter);
-  add(box(3.4, 0.04, 0.05), brass, 9.2, 0.42, -5.62, counter);
-  for (let i = 0; i < 8; i++) {
-    const glass = material(i % 3 === 0 ? 0x789f92 : i % 3 === 1 ? 0x87613a : 0x354e59, 0.25, 0.2);
-    add(
-      new THREE.CylinderGeometry(0.07, 0.09, 0.3 + (i % 2) * 0.08, 12),
-      glass,
-      7.95 + i * 0.34,
-      1.38,
-      -6.35,
-      counter,
-    );
-    add(
-      new THREE.CylinderGeometry(0.035, 0.035, 0.12, 10),
-      brass,
-      7.95 + i * 0.34,
-      1.6 + (i % 2) * 0.04,
-      -6.35,
-      counter,
-    );
+  add(box(3.75, 1.1, 1.12, 0.07), darkMahogany, 9.2, 0.55, -6.2, counter);
+  add(box(4.02, 0.12, 1.34, 0.05), marble, 9.2, 1.16, -6.2, counter);
+  // Brass foot rail along the guest side of the bar.
+  add(box(3.7, 0.04, 0.05), brass, 9.2, 0.26, -5.52, counter);
+  for (let i = 0; i < 24; i++) {
+    add(new THREE.BoxGeometry(0.035, 0.84, 0.04), brass, 7.5 + i * 0.148, 0.6, -5.62, counter);
   }
-  // Recessed shelving and under-counter light make the bar a distinct destination.
-  add(box(3.7, 2.55, 0.2), walnut, 9.2, 2.85, -8.4, counter);
+  add(box(3.7, 0.025, 0.04), softGlow, 9.2, 1.07, -5.54, counter);
+
+  // 4 sculpted Poly Haven bar stools lined up along the cocktail bar.
+  for (let i = 0; i < 4; i++) {
+    attachProp(counter, 'bar_stool', [7.8 + i * 0.94, 0, -4.92], Math.PI, 1.16);
+  }
+
+  // Bar-top glassware, decanters & candelabra.
+  attachProp(counter, 'goblets', [8.1, 1.22, -6.15], 0.3, 1.1);
+  attachProp(counter, 'goblets', [10.2, 1.22, -6.2], -0.4, 1.1);
+  attachProp(counter, 'candles', [9.2, 1.22, -6.25], 0, 0.42);
+  attachProp(counter, 'wine_bottles', [8.6, 1.22, -6.48], 0.15, 1.1);
+
+  // Backlit walnut & brass liquor display wall.
+  add(box(3.95, 2.75, 0.22), walnut, 9.2, 2.85, -8.4, counter);
   for (const y of [1.8, 2.65, 3.5]) {
-    add(box(3.6, 0.065, 0.55), brass, 9.2, y, -8.1, counter);
-    add(box(3.35, 0.035, 0.045), softGlow, 9.2, y + 0.055, -8.02, counter);
-    for (let i = 0; i < 7; i++) {
-      const x = 7.87 + i * 0.44;
-      add(
-        new THREE.CylinderGeometry(0.065, 0.08, 0.34, 10),
-        i % 2 ? fabric : cushion,
-        x,
-        y + 0.22,
-        -8.05,
-        counter,
-      );
-      add(new THREE.CylinderGeometry(0.026, 0.026, 0.14, 8), brass, x, y + 0.46, -8.05, counter);
+    add(box(3.75, 0.065, 0.55), brass, 9.2, y, -8.1, counter);
+    add(box(3.55, 0.035, 0.045), softGlow, 9.2, y + 0.055, -8.02, counter);
+    // Stock each backlit shelf with real Poly Haven liquor bottle rows.
+    for (const bx of [7.85, 8.75, 9.65, 10.55]) {
+      attachProp(counter, 'wine_bottles', [bx, y + 0.035, -8.06], 0, 1.22);
     }
   }
-  for (let i = 0; i < 24; i++)
-    add(new THREE.BoxGeometry(0.035, 0.8, 0.04), brass, 7.62 + i * 0.138, 0.59, -5.62, counter);
-  add(box(3.3, 0.025, 0.04), softGlow, 9.2, 1.07, -5.56, counter);
-  const barLight = new THREE.PointLight(0xffbd73, 22, 8, 2);
-  barLight.position.set(9.2, 3.8, -6.5);
+  const barLight = new THREE.PointLight(0xffbd73, 28, 9.5, 2);
+  barLight.position.set(9.2, 3.85, -6.3);
   counter.add(barLight);
   room.add(counter);
+
   const screenGlow = add(box(5.7, 0.035, 0.04), coolGlow, 0, 0.72, -8);
   screenGlow.name = 'tv-cabinet-light';
-  // Low brass inlays guide the aisle without introducing collision obstacles.
-  for (const radius of [1, 1.025]) {
-    const inlay = add(new THREE.RingGeometry(radius, radius + 0.002, 100), brass, 0, 0.009, 0);
+
+  // Double brushed-brass carpet inlay rings framing the poker table aisle.
+  for (const radius of [1, 1.022]) {
+    const inlay = add(new THREE.RingGeometry(radius, radius + 0.0028, 100), brass, 0, 0.009, 0);
     inlay.rotation.x = -Math.PI / 2;
     inlay.scale.set(7.35, 5.65, 1);
     inlay.userData.walkFloor = true;
     inlay.castShadow = false;
     inlay.receiveShadow = false;
   }
-  const dance = add(new THREE.CylinderGeometry(1.1, 1.1, 0.002, 48), fabric, -7.2, 0.004, 3.8);
+
+  // Lounge dance/celebration medallion.
+  const dance = add(new THREE.CylinderGeometry(1.1, 1.1, 0.002, 48), crimsonVelvet, -7.2, 0.009, 3.8);
   dance.userData.loungeSpot = 'dance';
   dance.castShadow = false;
-  // The floor accent sits on the rug instead of sharing its depth.
-  dance.position.y = 0.009;
-  const danceTrim = add(new THREE.RingGeometry(1.04, 1.06, 48), brass, -7.2, 0.005, 3.8);
+  const danceTrim = add(new THREE.RingGeometry(1.03, 1.06, 48), brass, -7.2, 0.011, 3.8);
   danceTrim.rotation.x = -Math.PI / 2;
   danceTrim.userData.loungeSpot = 'dance';
-  danceTrim.position.y = 0.011;
   danceTrim.castShadow = false;
-  // Soft bloom around every practical light, without a post-processing pass.
+
+  // Soft bloom around practical lights (non-raycasting sprites).
   const haloMap = glowTexture();
   const halo = (x: number, y: number, z: number, size: number, color = 0xffc98a, opacity = 0.5) => {
     const sprite = new THREE.Sprite(
@@ -313,19 +467,20 @@ export function buildLounge() {
     );
     sprite.position.set(x, y, z);
     sprite.scale.setScalar(size);
-    // Light, not furniture: it never blocks a tap or counts as scenery in the way.
     sprite.raycast = () => {};
     room.add(sprite);
   };
   for (const side of [-1, 1]) {
     halo(side * 6.8, 2.55, -6.5, 3.4);
-    for (const z of [-3.5, 3.5]) halo(side * 11.3, 2.6, z, 2.2, 0xffc98a, 0.42);
+    for (const z of [-4.2, 4.2]) halo(side * 11.3, 2.75, z, 2.3, 0xffc98a, 0.44);
   }
-  halo(9.2, 2.7, -7.9, 4.6, 0xffb970, 0.3);
-  halo(0, 0.75, -7.9, 3.2, 0x93c5d5, 0.28);
-  room.add(new THREE.HemisphereLight(0xb9d4e8, 0x5b4233, 0.5));
-  const fill = new THREE.DirectionalLight(0x9fcbeb, 0.85);
-  fill.position.set(-6, 6, -8);
+  halo(9.2, 2.7, -7.9, 4.8, 0xffb970, 0.34);
+  halo(0, 0.75, -7.9, 3.0, 0x93c5d5, 0.24);
+
+  // Balanced casino ambient + moonlight rim fill.
+  room.add(new THREE.HemisphereLight(0xd4c6b2, 0x3b2a20, 0.45));
+  const fill = new THREE.DirectionalLight(0x9dc6e8, 0.75);
+  fill.position.set(-7, 6.5, -8.5);
   room.add(fill);
   return room;
 }
@@ -349,37 +504,46 @@ function glowTexture() {
   return map;
 }
 
-/** A night sky that travels with the camera: haze at the horizon, stars, a moon. */
+/** A night sky that travels with the camera: warm horizon mist, stars, crescent moon. */
 export function buildSky() {
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
   canvas.height = 1024;
   const ink = canvas.getContext('2d')!;
   const air = ink.createLinearGradient(0, 0, 0, 1024);
-  air.addColorStop(0, '#050a14');
-  air.addColorStop(0.3, '#0a1626');
-  air.addColorStop(0.47, '#17324a');
-  // The horizon meets the fog colour, so the far floor dissolves into the sky.
-  air.addColorStop(0.5, '#101e2c');
-  air.addColorStop(1, '#101e2c');
+  air.addColorStop(0, '#040812');
+  air.addColorStop(0.28, '#081322');
+  air.addColorStop(0.45, '#13283d');
+  air.addColorStop(0.495, '#1f2830');
+  air.addColorStop(0.52, '#101b26');
+  air.addColorStop(1, '#0c151f');
   ink.fillStyle = air;
   ink.fillRect(0, 0, 2048, 1024);
+
+  // Subtle amber city horizon glow.
+  const cityGlow = ink.createRadialGradient(1024, 505, 40, 1024, 505, 760);
+  cityGlow.addColorStop(0, 'rgba(232,168,94,0.16)');
+  cityGlow.addColorStop(0.5, 'rgba(180,120,70,0.06)');
+  cityGlow.addColorStop(1, 'rgba(0,0,0,0)');
+  ink.fillStyle = cityGlow;
+  ink.fillRect(0, 320, 2048, 260);
+
   let seed = 11;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 620; i++) {
+  for (let i = 0; i < 680; i++) {
     const y = random() ** 1.5 * 470;
     const size = random() > 0.92 ? 2.4 : 1.2;
     ink.fillStyle = `rgba(226,236,255,${0.25 + random() * 0.65 * (1 - y / 520)})`;
     ink.fillRect(random() * 2048, y, size, size);
   }
-  // Moon over the skyline, up and to the right of the screen wall.
+  // Crescent moon over the skyline.
   const mx = 0.7 * 2048;
   const my = 0.34 * 1024;
-  const moonGlow = ink.createRadialGradient(mx, my, 10, mx, my, 150);
-  moonGlow.addColorStop(0, 'rgba(214,228,255,0.34)');
-  moonGlow.addColorStop(1, 'rgba(214,228,255,0)');
+  const moonGlow = ink.createRadialGradient(mx, my, 10, mx, my, 165);
+  moonGlow.addColorStop(0, 'rgba(218,232,255,0.36)');
+  moonGlow.addColorStop(1, 'rgba(218,232,255,0)');
   ink.fillStyle = moonGlow;
-  ink.fillRect(mx - 150, my - 150, 300, 300);
+  ink.fillRect(mx - 165, my - 165, 330, 330);
   ink.fillStyle = '#eef2fb';
   ink.beginPath();
   ink.arc(mx, my, 26, 0, Math.PI * 2);
@@ -399,26 +563,78 @@ export function buildSky() {
   return sky;
 }
 
-/** The light a card room is built around: a warm pool on the felt, dim beyond it.
- *  It hangs in open air - nothing is modelled above the table. */
+/** The grand chandelier and dramatic warm card-table pool light.
+ *  Kept separate from `buildLounge()` so overhead view cleanly fades it away. */
 export function buildTableLight() {
   const rig = new THREE.Group();
   rig.name = 'table-light';
-  const spot = new THREE.SpotLight(0xffe4bd, 190, 15, 0.74, 0.78, 1.9);
-  spot.position.set(0, 9.4, 0.6);
+
+  // Primary golden pool spotlight illuminating the emerald felt & seated players.
+  const spot = new THREE.SpotLight(0xffe1b5, 220, 16.5, 0.76, 0.78, 1.85);
+  spot.position.set(0, 9.2, 0.5);
   spot.target.position.set(0, 1, 0);
   rig.add(spot, spot.target);
-  // Slow dust in the beam. Still when motion is reduced.
+
+  // Soft warm chandelier fill light right at the crystal fixture height.
+  const chandelierGlow = new THREE.PointLight(0xffcb80, 26, 13, 1.8);
+  chandelierGlow.position.set(0, 5.4, 0);
+  rig.add(chandelierGlow);
+
+  // Sculpted Poly Haven brass & crystal chandelier suspended cleanly above the poker table.
+  const fixture = new THREE.Group();
+  fixture.name = 'grand-chandelier';
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xd0a85c,
+    metalness: 0.88,
+    roughness: 0.25,
+  });
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 2.2, 12), brassMat);
+  rod.position.set(0, 8.1, 0);
+  fixture.add(rod);
+
+  const bulbGlowMap = glowTexture();
+  const halo = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: bulbGlowMap,
+      color: 0xffd28c,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  halo.position.set(0, 5.95, 0);
+  halo.scale.setScalar(3.6);
+  halo.raycast = () => {};
+  fixture.add(halo);
+
+  void loadCasinoProp('chandelier').then((prop) => {
+    if (!prop) return;
+    prop.scale.setScalar(2.35);
+    prop.position.set(0, 6.1, 0);
+    prop.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        mesh.raycast = () => {};
+      }
+    });
+    fixture.add(prop);
+  });
+  rig.add(fixture);
+
+  // Slow golden dust motes drifting inside the chandelier light beam.
   const count = 90;
   const positions = new Float32Array(count * 3);
   let seed = 23;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < count; i++) {
-    const height = 1.5 + random() * 5.5;
-    const spread = 0.5 + (9 - height) * 0.42;
+    const height = 1.6 + random() * 4.4;
+    const spread = 0.5 + (7 - height) * 0.44;
     const angle = random() * Math.PI * 2;
     positions.set(
-      [Math.cos(angle) * spread * random() * 1.5, height, Math.sin(angle) * spread * random()],
+      [Math.cos(angle) * spread * random() * 1.4, height, Math.sin(angle) * spread * random()],
       i * 3,
     );
   }
@@ -428,18 +644,20 @@ export function buildTableLight() {
     geometry,
     new THREE.PointsMaterial({
       color: 0xffe8c4,
-      size: 0.035,
+      size: 0.036,
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.34,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     }),
   );
   dust.name = 'beam-dust';
   rig.add(dust);
+
   const drift = (time: number) => {
     dust.rotation.y = time * 0.02;
     dust.position.y = Math.sin(time * 0.17) * 0.12;
+    fixture.rotation.y = Math.sin(time * 0.18) * 0.015;
   };
   return { rig, drift };
 }

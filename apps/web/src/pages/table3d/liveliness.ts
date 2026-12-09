@@ -71,4 +71,5 @@ export function attend(
       (char.userData.body as THREE.Group).rotation.x += 0.2 * reach;
     }
   }
+  (char.userData.syncRig as (() => void) | undefined)?.();
 }

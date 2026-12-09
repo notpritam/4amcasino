@@ -3,21 +3,58 @@ import { Check, Shuffle, X } from '@phosphor-icons/react';
 import { api } from '../../shared/api.ts';
 import { useStore } from '../../shared/store.ts';
 import { CharacterPreview } from './CharacterPreview.tsx';
-import { COLORS, FX, HATS, HEADS, PRESETS, parseAvatar, type Avatar3D } from './avatar.ts';
+import {
+  BEARDS,
+  COLORS,
+  FEMALE_HAIRS,
+  FX,
+  GENDERS,
+  GLASSES,
+  HAIR_COLORS,
+  HEADWEAR,
+  MALE_HAIRS,
+  OUTFITS,
+  PRESETS,
+  SKIN_TONES,
+  parseAvatar,
+  resolveHumanLook,
+  type Avatar3D,
+} from './avatar.ts';
+
+function materialize(cfg: Avatar3D): Avatar3D {
+  const look = resolveHumanLook(cfg);
+  return {
+    ...cfg,
+    c: look.suitColor,
+    t: look.accentColor,
+    gender: look.gender,
+    skin: look.skin,
+    outfit: look.outfit,
+    hair: look.hair,
+    hairColor: look.hairColor,
+    beard: look.beard,
+    glasses: look.glasses,
+    headwear: look.headwear,
+  };
+}
 
 export function Wardrobe({ initial, onClose }: { initial: Avatar3D; onClose(): void }) {
-  const [draft, setDraft] = useState(initial);
-  const [saved, setSaved] = useState(initial);
+  const [draft, setDraft] = useState<Avatar3D>(() => materialize(initial));
+  const [saved, setSaved] = useState<Avatar3D>(() => materialize(initial));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const saving = useRef(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  const look = resolveHumanLook(draft);
+  const hairOptions = look.gender === 'male' ? MALE_HAIRS : FEMALE_HAIRS;
+
   const update = (next: Avatar3D) => {
     setDraft(next);
     setMessage('');
     setError('');
   };
+
   const save = async () => {
     if (saving.current) return;
     const savingUserId = useStore.getState().auth.userId;
@@ -28,7 +65,6 @@ export function Wardrobe({ initial, onClose }: { initial: Avatar3D; onClose(): v
     try {
       await api.updateProfile({ avatar3d: JSON.stringify(draft) });
       const store = useStore.getState();
-      // Update the local character immediately; room broadcasts reconcile other clients.
       if (store.room && store.auth.userId === savingUserId)
         store.setRoom({
           ...store.room,
@@ -45,22 +81,32 @@ export function Wardrobe({ initial, onClose }: { initial: Avatar3D; onClose(): v
       setBusy(false);
     }
   };
+
   const shuffle = () => {
     const pick = <T,>(items: T[]): T => items[Math.floor(Math.random() * items.length)]!;
+    const gender = pick(GENDERS);
+    const hairs = gender === 'male' ? MALE_HAIRS : FEMALE_HAIRS;
     update({
+      ...draft,
+      gender,
+      skin: pick(SKIN_TONES).value,
+      outfit: pick(OUTFITS).value,
       c: pick(COLORS).value,
-      t: pick(COLORS).value,
-      head: pick(HEADS),
-      hat: pick(HATS),
+      hair: pick(hairs).value,
+      hairColor: pick(HAIR_COLORS).value,
+      beard: gender === 'male' ? pick(BEARDS).value : 'none',
+      headwear: pick(HEADWEAR).value,
+      glasses: pick(GLASSES).value,
       fx: pick(FX),
     });
   };
+
   return (
     <section className="lounge-panel wardrobe" aria-label="Character studio">
       <div className="panel-heading">
         <div>
-          <h2>Your character</h2>
-          <p>A little more you at the table.</p>
+          <h2>Character Studio</h2>
+          <p>Tailor your look for the high-stakes room.</p>
         </div>
         <button
           autoFocus
@@ -75,7 +121,7 @@ export function Wardrobe({ initial, onClose }: { initial: Avatar3D; onClose(): v
       <div className="wardrobe-scroll">
         <div className="wardrobe-section">
           <div className="field-heading">
-            <h3>Make it yours</h3>
+            <h3>Signature looks</h3>
             <button className="text-button" onClick={shuffle} disabled={busy}>
               <Shuffle size={14} /> Shuffle
             </button>
@@ -85,66 +131,184 @@ export function Wardrobe({ initial, onClose }: { initial: Avatar3D; onClose(): v
               <button
                 key={preset.name}
                 disabled={busy}
-                aria-pressed={JSON.stringify(draft) === JSON.stringify(preset.cfg)}
-                onClick={() => update(preset.cfg)}
+                aria-pressed={
+                  draft.outfit === preset.cfg.outfit &&
+                  draft.gender === preset.cfg.gender &&
+                  draft.c === preset.cfg.c
+                }
+                onClick={() => update(materialize(preset.cfg))}
               >
                 <span className="preset-colors">
                   <i style={{ background: preset.cfg.c }} />
-                  <i style={{ background: preset.cfg.t }} />
+                  <i style={{ background: preset.cfg.hairColor ?? preset.cfg.t }} />
                 </span>
                 {preset.name}
               </button>
             ))}
           </div>
         </div>
-        {(['c', 't'] as const).map((field) => (
-          <fieldset key={field} className="wardrobe-section" disabled={busy}>
-            <legend>{field === 'c' ? 'Suit color' : 'Light color'}</legend>
-            <div className="swatches">
-              {COLORS.map(({ value, name }) => (
+
+        <fieldset className="wardrobe-section" disabled={busy}>
+          <legend>Character</legend>
+          <div className="segment-control">
+            {GENDERS.map((g) => (
+              <button
+                key={g}
+                aria-pressed={look.gender === g}
+                onClick={() => {
+                  const nextHairs = g === 'male' ? MALE_HAIRS : FEMALE_HAIRS;
+                  update({
+                    ...draft,
+                    gender: g,
+                    hair: nextHairs[0]!.value,
+                    beard: g === 'male' ? (draft.beard ?? 'none') : 'none',
+                  });
+                }}
+              >
+                {g === 'male' ? 'Gentleman' : 'Lady'}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="wardrobe-section" disabled={busy}>
+          <legend>Complexion</legend>
+          <div className="swatches">
+            {SKIN_TONES.map(({ value, name, swatch }) => (
+              <button
+                key={value}
+                className="color-swatch"
+                title={name}
+                aria-label={`Complexion ${name}`}
+                aria-pressed={look.skin === value}
+                style={{ background: swatch }}
+                onClick={() => update({ ...draft, skin: value })}
+              >
+                {look.skin === value && <Check size={16} weight="bold" />}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="wardrobe-section" disabled={busy}>
+          <legend>Attire</legend>
+          <div className="preset-grid">
+            {OUTFITS.map((o) => (
+              <button
+                key={o.value}
+                aria-pressed={look.outfit === o.value}
+                onClick={() => update({ ...draft, outfit: o.value })}
+              >
+                {o.name}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="wardrobe-section" disabled={busy}>
+          <legend>Suit fabric</legend>
+          <div className="swatches">
+            {COLORS.map(({ value, name }) => (
+              <button
+                key={value}
+                className="color-swatch"
+                title={name}
+                aria-label={`Suit color ${name}`}
+                aria-pressed={look.suitColor.toLowerCase() === value.toLowerCase()}
+                style={{ background: value }}
+                onClick={() => update({ ...draft, c: value })}
+              >
+                {look.suitColor.toLowerCase() === value.toLowerCase() && (
+                  <Check size={16} weight="bold" />
+                )}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="wardrobe-section" disabled={busy}>
+          <legend>Hair style</legend>
+          <div className="preset-grid">
+            {hairOptions.map((h) => (
+              <button
+                key={h.value}
+                aria-pressed={look.hair === h.value}
+                onClick={() => update({ ...draft, hair: h.value })}
+              >
+                {h.name}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="wardrobe-section" disabled={busy}>
+          <legend>Hair color</legend>
+          <div className="swatches">
+            {HAIR_COLORS.map(({ value, name }) => (
+              <button
+                key={value}
+                className="color-swatch"
+                title={name}
+                aria-label={`Hair color ${name}`}
+                aria-pressed={look.hairColor.toLowerCase() === value.toLowerCase()}
+                style={{ background: value }}
+                onClick={() => update({ ...draft, hairColor: value })}
+              >
+                {look.hairColor.toLowerCase() === value.toLowerCase() && (
+                  <Check size={16} weight="bold" />
+                )}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        {look.gender === 'male' && (
+          <fieldset className="wardrobe-section" disabled={busy}>
+            <legend>Facial hair</legend>
+            <div className="segment-control">
+              {BEARDS.map((b) => (
                 <button
-                  key={value}
-                  className="color-swatch"
-                  title={name}
-                  aria-label={`${field === 'c' ? 'Suit' : 'Light'} color ${name}`}
-                  aria-pressed={draft[field] === value}
-                  style={{ background: value }}
-                  onClick={() => update({ ...draft, [field]: value })}
+                  key={b.value}
+                  aria-pressed={look.beard === b.value}
+                  onClick={() => update({ ...draft, beard: b.value })}
                 >
-                  {draft[field] === value && <Check size={16} weight="bold" />}
+                  {b.name}
                 </button>
               ))}
             </div>
           </fieldset>
-        ))}
-        <fieldset className="wardrobe-section" disabled={busy}>
-          <legend>Silhouette</legend>
-          <div className="segment-control">
-            {HEADS.map((head) => (
-              <button
-                key={head}
-                aria-pressed={draft.head === head}
-                onClick={() => update({ ...draft, head })}
-              >
-                {{ round: 'Orbit', cube: 'Block', cone: 'Comet' }[head]}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        )}
+
         <fieldset className="wardrobe-section" disabled={busy}>
           <legend>Headwear</legend>
-          <div className="segment-control">
-            {HATS.map((hat) => (
+          <div className="preset-grid">
+            {HEADWEAR.map((h) => (
               <button
-                key={hat}
-                aria-pressed={draft.hat === hat}
-                onClick={() => update({ ...draft, hat })}
+                key={h.value}
+                aria-pressed={look.headwear === h.value}
+                onClick={() => update({ ...draft, headwear: h.value })}
               >
-                {hat === 'none' ? 'None' : hat}
+                {h.name}
               </button>
             ))}
           </div>
         </fieldset>
+
+        <fieldset className="wardrobe-section" disabled={busy}>
+          <legend>Eyewear</legend>
+          <div className="preset-grid">
+            {GLASSES.map((g) => (
+              <button
+                key={g.value}
+                aria-pressed={look.glasses === g.value}
+                onClick={() => update({ ...draft, glasses: g.value })}
+              >
+                {g.name}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
         <fieldset className="wardrobe-section" disabled={busy}>
           <legend>Exit effect</legend>
           <div className="segment-control">
@@ -177,7 +341,7 @@ export function Wardrobe({ initial, onClose }: { initial: Avatar3D; onClose(): v
           <button
             className="lounge-button"
             disabled={!dirty || busy}
-            onClick={() => update(parseAvatar(JSON.stringify(saved)))}
+            onClick={() => update(materialize(parseAvatar(JSON.stringify(saved))))}
           >
             Reset
           </button>
