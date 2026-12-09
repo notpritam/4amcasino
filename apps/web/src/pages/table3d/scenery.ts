@@ -66,13 +66,13 @@ export function buildLounge() {
     new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
   const floorMat = new THREE.MeshStandardMaterial({
-    color: parquetMaps.map ? 0x9b7a5e : 0x3a281e,
+    color: parquetMaps.map ? 0x624430 : 0x2d1d14,
     map: parquetMaps.map ?? null,
     normalMap: parquetMaps.normalMap ?? null,
-    normalScale: new THREE.Vector2(0.85, 0.85),
+    normalScale: new THREE.Vector2(0.65, 0.65),
     roughnessMap: parquetMaps.roughnessMap ?? null,
-    roughness: 0.42,
-    metalness: 0.05,
+    roughness: 0.76,
+    metalness: 0.02,
   });
 
   const walnut = new THREE.MeshStandardMaterial({
@@ -124,13 +124,13 @@ export function buildLounge() {
   });
 
   const rugMat = new THREE.MeshStandardMaterial({
-    color: rugMaps.map ? 0x223e3a : 0x182d2b,
+    color: rugMaps.map ? 0x162b27 : 0x112220,
     map: rugMaps.map ?? null,
     normalMap: rugMaps.normalMap ?? null,
-    normalScale: new THREE.Vector2(0.75, 0.75),
+    normalScale: new THREE.Vector2(0.7, 0.7),
     roughnessMap: rugMaps.roughnessMap ?? null,
-    roughness: 0.92,
-    metalness: 0.02,
+    roughness: 0.96,
+    metalness: 0.01,
   });
 
   const brass = new THREE.MeshStandardMaterial({
@@ -175,11 +175,22 @@ export function buildLounge() {
   const box = (x: number, y: number, z: number, radius = 0.04) =>
     new RoundedBoxGeometry(x, y, z, 2, radius);
 
-  // Seamless PBR herringbone hardwood salon floor.
-  const floor = add(new THREE.PlaneGeometry(60, 60), floorMat, 0, -0.002, 0);
+  // Seamless PBR herringbone hardwood salon floor bounded cleanly to the penthouse interior.
+  const floor = add(new THREE.PlaneGeometry(25.2, 20.6), floorMat, 0, -0.002, 1.5);
   floor.userData.walkFloor = true;
   floor.castShadow = false;
   floor.rotation.x = -Math.PI / 2;
+  // Deep midnight harbor backdrop outside the north panoramic glass (no indoor floor bleed).
+  const harborMat = new THREE.MeshStandardMaterial({
+    color: 0x050a14,
+    roughness: 0.9,
+    metalness: 0.08,
+  });
+  const harbor = new THREE.Mesh(new THREE.PlaneGeometry(90, 44), harborMat);
+  harbor.rotation.x = -Math.PI / 2;
+  harbor.position.set(0, -1.4, -31);
+  harbor.raycast = () => {};
+  room.add(harbor);
 
   // Plush woven oval carpet framing the poker table & chairs.
   const rug = add(new THREE.CircleGeometry(1, 96), rugMat, 0, 0.004, 0);
@@ -199,38 +210,60 @@ export function buildLounge() {
   add(box(27, 1.2, 0.25), walnut, 0, 0.6, -8.7);
   add(box(27, 0.055, 0.32), brass, 0, 1.22, -8.65);
 
-  // Layered midnight city skyline with instanced warm/cool lit windows.
+  // Distant moody nocturnal metropolis skyline far beyond the panoramic penthouse glass.
   const city = new THREE.Group();
   city.name = 'city-skyline';
-  const silhouettes = [material(0x0f202c), material(0x162b38), material(0x1e3642)];
+  const silhouettes = [
+    new THREE.MeshBasicMaterial({ color: 0x070d16 }),
+    new THREE.MeshBasicMaterial({ color: 0x0a131f }),
+    new THREE.MeshBasicMaterial({ color: 0x0d1928 }),
+  ];
   const transform = new THREE.Object3D();
   const windows: THREE.Matrix4[] = [];
   const windowColors: THREE.Color[] = [];
   for (let layer = 0; layer < 3; layer++) {
-    for (let i = 0; i < 28; i++) {
-      const x = (i - 13.5) * 1.55 + (layer % 2) * 0.65;
-      const h = 1.7 + ((i * 13 + layer * 7) % 17) * 0.34;
-      const z = -21 + layer * 3.6;
-      const w = 0.85 + (i % 3) * 0.22;
-      add(new THREE.BoxGeometry(w, h, 0.6), silhouettes[layer]!, x, h / 2 + 0.9, z, city);
-      if (i % 7 === 2) {
-        add(new THREE.BoxGeometry(0.035, 0.7, 0.035), silhouettes[layer]!, x, h + 1.25, z, city);
-        add(new THREE.SphereGeometry(0.035, 6, 4), softGlow, x, h + 1.6, z, city);
+    for (let i = 0; i < 32; i++) {
+      const x = (i - 15.5) * 2.15 + (layer % 2) * 0.9;
+      const h = 3.2 + ((i * 17 + layer * 11) % 19) * 0.58;
+      const z = -38 + layer * 4.5;
+      const w = 1.15 + (i % 4) * 0.34;
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.9), silhouettes[layer]!);
+      tower.position.set(x, h / 2 - 1.2, z);
+      city.add(tower);
+      if (i % 6 === 1) {
+        const spire = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.3, 0.05), silhouettes[layer]!);
+        spire.position.set(x, h - 0.55, z);
+        city.add(spire);
+        const beacon = new THREE.Mesh(
+          new THREE.SphereGeometry(0.045, 6, 4),
+          new THREE.MeshBasicMaterial({ color: 0xc95343 }),
+        );
+        beacon.position.set(x, h + 0.12, z);
+        city.add(beacon);
       }
-      for (let row = 0; row < Math.floor(h / 0.35); row++) {
-        for (let col = 0; col < 3; col++) {
-          if ((i * 19 + row * 7 + col * 3 + layer) % 5 < 2) continue;
-          transform.position.set(x + (col - 1) * 0.23, 1.08 + row * 0.35, z + 0.31);
+      // Subtle micro-lit office & penthouse lights (sparse, warm champagne & cool slate).
+      const rows = Math.floor(h / 0.52);
+      const cols = Math.max(2, Math.floor(w / 0.34));
+      for (let row = 2; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+          if ((i * 23 + row * 11 + col * 5 + layer * 3) % 11 > 2) continue;
+          transform.position.set(
+            x + (col - (cols - 1) / 2) * 0.28,
+            -0.9 + row * 0.52,
+            z + 0.47,
+          );
           transform.updateMatrix();
           windows.push(transform.matrix.clone());
-          windowColors.push(new THREE.Color((i + row + col) % 4 ? 0xf2c588 : 0x8fc2d2));
+          windowColors.push(
+            new THREE.Color((i + row + col) % 5 === 0 ? 0x6f9ab0 : 0xc89e64),
+          );
         }
       }
     }
   }
   const cityWindows = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(0.085, 0.14),
-    new THREE.MeshBasicMaterial(),
+    new THREE.PlaneGeometry(0.09, 0.065),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.52 }),
     windows.length,
   );
   windows.forEach((matrix, i) => {
@@ -238,6 +271,21 @@ export function buildLounge() {
     cityWindows.setColorAt(i, windowColors[i]!);
   });
   city.add(cityWindows);
+  // Subtle smoked panoramic glass reflection plane across the north facade.
+  const windowGlass = new THREE.Mesh(
+    new THREE.PlaneGeometry(24, 5.4),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x0b1622,
+      roughness: 0.12,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    }),
+  );
+  windowGlass.position.set(0, 3.92, -8.72);
+  windowGlass.raycast = () => {};
+  room.add(windowGlass);
   room.add(city);
 
   // Perimeter walnut portal framing the skyline (strictly outside table overhead space).
@@ -258,49 +306,48 @@ export function buildLounge() {
     }
   }
 
-  // East & West walnut-paneled salon walls with brass sconces & museum framed art.
+  // East & West walnut-paneled salon walls (6.2u full penthouse height) with Art Deco sconces & framed art.
   for (const side of [-1, 1]) {
     const wallGroup = new THREE.Group();
     wallGroup.name = side < 0 ? 'west-wall' : 'east-wall';
     add(box(0.45, 6.7, 0.55), walnut, side * 12, 3.35, -8.6, wallGroup);
     add(box(0.035, 5.8, 0.03), softGlow, side * 11.75, 3.1, -8.29, wallGroup);
-    add(box(0.28, 4.4, 16.4), wall, side * 11.75, 2.2, -0.2, wallGroup);
-    // Lower walnut wainscot & brass dado rail.
-    add(box(0.32, 1.35, 16.2), walnut, side * 11.68, 0.68, -0.2, wallGroup);
-    add(box(0.36, 0.07, 16.2), brass, side * 11.66, 1.38, -0.2, wallGroup);
-    add(box(0.34, 0.08, 16.4), brass, side * 11.72, 4.4, -0.2, wallGroup);
+    add(box(0.28, 6.2, 16.4), wall, side * 11.75, 3.1, -0.2, wallGroup);
+    // Lower walnut wainscot (1.55u at 1.40x scale) & brass dado/crown molding.
+    add(box(0.32, 1.55, 16.2), walnut, side * 11.68, 0.78, -0.2, wallGroup);
+    add(box(0.36, 0.075, 16.2), brass, side * 11.66, 1.58, -0.2, wallGroup);
+    add(box(0.36, 0.12, 16.4), brass, side * 11.70, 6.18, -0.2, wallGroup);
     add(box(0.03, 0.045, 15.6), softGlow, side * 11.54, 0.16, -0.2, wallGroup);
     // Fluted mahogany pilasters along the wainscot.
     for (let i = 0; i < 24; i++) {
       add(
-        new THREE.BoxGeometry(0.055, 1.24, 0.04),
+        new THREE.BoxGeometry(0.055, 1.42, 0.04),
         darkMahogany,
         side * 11.51,
-        0.72,
+        0.82,
         -7.2 + i * 0.62,
         wallGroup,
       );
     }
-    // Warm recessed brass picture-gallery molding panels.
+    // Warm recessed brass picture-gallery molding panels with subtle midnight-gold oil canvases.
     for (let i = -1; i <= 1; i++) {
-      add(box(0.06, 2.1, 2.05, 0.04), antiqueBronze, side * 11.56, 2.8, i * 2.5, wallGroup);
-      add(box(0.08, 1.92, 1.88, 0.04), crimsonVelvet, side * 11.54, 2.8, i * 2.5, wallGroup);
+      add(box(0.06, 2.35, 2.15, 0.04), antiqueBronze, side * 11.56, 3.15, i * 2.55, wallGroup);
+      add(box(0.08, 2.15, 1.96, 0.04), galleryArtMat(side * 3 + i), side * 11.54, 3.15, i * 2.55, wallGroup);
     }
     // Framed oil-painting props hung inside the gallery panels.
     const artRotY = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-    attachProp(wallGroup, 'frame_2', [side * 11.44, 2.85, 0], artRotY, 2.0);
-    attachProp(wallGroup, 'frame_1', [side * 11.46, 2.85, -2.5], artRotY, 2.15);
-    attachProp(wallGroup, 'frame_1', [side * 11.46, 2.85, 2.5], artRotY, 2.15);
+    attachProp(wallGroup, 'frame_2', [side * 11.44, 3.18, 0], artRotY, 2.15);
+    attachProp(wallGroup, 'frame_1', [side * 11.46, 3.18, -2.55], artRotY, 2.25);
+    attachProp(wallGroup, 'frame_1', [side * 11.46, 3.18, 2.55], artRotY, 2.25);
 
-    // Ornate brass wall sconces flanking the gallery.
-    for (const z of [-4.2, 4.2]) {
-      add(box(0.12, 1.15, 0.28), brass, side * 11.49, 2.75, z, wallGroup);
-      add(box(0.15, 0.78, 0.13), glow, side * 11.39, 2.75, z, wallGroup);
+    // Bespoke Sculta Art Deco brass & frosted-glass wall sconces flanking the gallery.
+    for (const z of [-4.4, 4.4]) {
+      attachProp(wallGroup, 'wall_sconce', [side * 11.56, 3.15, z], artRotY, 1.45);
     }
     room.add(wallGroup);
 
-    const seatingLight = new THREE.PointLight(0xffca8c, 20, 11, 2);
-    seatingLight.position.set(side * 10.2, 3.4, 0);
+    const seatingLight = new THREE.PointLight(0xffca8c, 18, 12, 2);
+    seatingLight.position.set(side * 10.2, 3.5, 0);
     room.add(seatingLight);
   }
 
@@ -333,35 +380,45 @@ export function buildLounge() {
       addFallback(box(1.25, 0.16, 0.96, 0.07), upholstery, i * 1.32, 0.76, 0.04);
     }
 
-    attachProp(seating, 'sofa', [0, 0, 0], 0, 1.48, () => {
+    attachProp(seating, 'sofa', [0, 0, 0], 0, 1.38, () => {
       for (const m of fallbackParts) m.visible = false;
     });
 
-    // Coffee table + candelabra + crystal goblets in front of each VIP sofa.
-    attachProp(seating, 'coffee_table', [0, 0, 1.55], 0, 1.05);
-    attachProp(seating, 'candles', [-0.24, 0.515, 1.55], 0.25, 0.42);
-    attachProp(seating, 'goblets', [0.26, 0.515, 1.62], -0.4, 1.05);
+    // Coffee table (1.40x scale, warm smoked-travertine tint) + proportional candelabra & goblets.
+    attachProp(seating, 'coffee_table', [0, 0, 1.68], 0, [1.34, 1.28, 1.34], (ct) => {
+      ct.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) {
+          const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
+          if (m?.color) {
+            const c = m.clone();
+            c.color.set('#8f7e6c');
+            c.roughness = 0.36;
+            (o as THREE.Mesh).material = c;
+          }
+        }
+      });
+    });
+    attachProp(seating, 'candles', [-0.26, 0.625, 1.64], 0.25, 0.48);
+    attachProp(seating, 'goblets', [0.30, 0.625, 1.72], -0.4, 0.72);
 
     room.add(seating);
 
-    // Lush Poly Haven parlor plants in the alcoves & corners.
+    // Lush Poly Haven parlor plants in the alcoves & corners (1.40x scale).
     for (const z of [-5.8, 5.6]) {
       if (side === 1 && z < 0) continue;
-      attachProp(room, 'plant', [side * 8.6, 0, z], z * 0.7, 1.42);
+      attachProp(room, 'plant', [side * 8.6, 0, z], z * 0.7, 1.48);
     }
 
-    // Warm brass floor torchieres flanking the panoramic skyline.
+    // Bespoke Sculta Art Deco antique-brass floor lamps flanking the panoramic skyline.
     const lx = side * 6.8;
-    add(new THREE.CylinderGeometry(0.32, 0.38, 0.05, 24), brass, lx, 0.03, -6.5);
-    add(new THREE.CylinderGeometry(0.025, 0.025, 2.7, 12), brass, lx, 1.38, -6.5);
-    add(new THREE.CylinderGeometry(0.36, 0.56, 0.58, 32, 1, true), glow, lx, 2.55, -6.5);
-    const light = new THREE.PointLight(0xffd296, 20, 9.5, 2);
+    attachProp(room, 'floor_lamp', [lx, 0, -6.5], 0, 1.05);
+    const light = new THREE.PointLight(0xffcf8c, 16, 10.5, 2);
     light.position.set(lx, 2.35, -6.5);
     room.add(light);
   }
 
-  // Vintage grandfather clock in the west VIP corner.
-  attachProp(room, 'clock', [-10.5, 0, -6.8], Math.PI * 0.22, 1.15);
+  // Grand 1.40x grandfather clock standing proud in the west VIP corner.
+  attachProp(room, 'clock', [-10.35, 0, -6.65], Math.PI * 0.22, 1.42);
 
   // Media screen and walnut-and-marble credenza behind the table (clear from overhead).
   const tv = new THREE.Group();
@@ -392,41 +449,40 @@ export function buildLounge() {
   }
   room.add(tv);
 
-  // Luxury Casino Cocktail Bar (walnut fluted counter, veined marble top, brass stools & stocked shelves).
+  // Luxury Casino Cocktail Bar at true 1.40x scale (bar top y=1.48, stools 1.04 tall, stocked shelves).
   const counter = new THREE.Group();
   counter.userData.loungeSpot = 'bar';
-  add(box(3.75, 1.1, 1.12, 0.07), darkMahogany, 9.2, 0.55, -6.2, counter);
-  add(box(4.02, 0.12, 1.34, 0.05), marble, 9.2, 1.16, -6.2, counter);
+  add(box(3.75, 1.38, 1.12, 0.07), darkMahogany, 9.2, 0.69, -6.2, counter);
+  add(box(4.02, 0.12, 1.34, 0.05), marble, 9.2, 1.44, -6.2, counter);
   // Brass foot rail along the guest side of the bar.
-  add(box(3.7, 0.04, 0.05), brass, 9.2, 0.26, -5.52, counter);
+  add(box(3.7, 0.045, 0.05), brass, 9.2, 0.30, -5.50, counter);
   for (let i = 0; i < 24; i++) {
-    add(new THREE.BoxGeometry(0.035, 0.84, 0.04), brass, 7.5 + i * 0.148, 0.6, -5.62, counter);
+    add(new THREE.BoxGeometry(0.035, 1.08, 0.04), brass, 7.5 + i * 0.148, 0.72, -5.62, counter);
   }
-  add(box(3.7, 0.025, 0.04), softGlow, 9.2, 1.07, -5.54, counter);
+  add(box(3.7, 0.025, 0.04), softGlow, 9.2, 1.34, -5.54, counter);
 
-  // 4 sculpted Poly Haven bar stools lined up along the cocktail bar.
+  // 4 Poly Haven bar stools scaled 1.38x (1.04u seat height matching the 1.48u marble bar top).
   for (let i = 0; i < 4; i++) {
-    attachProp(counter, 'bar_stool', [7.8 + i * 0.94, 0, -4.92], Math.PI, 1.16);
+    attachProp(counter, 'bar_stool', [7.8 + i * 0.94, 0, -5.04], Math.PI, 1.38);
   }
 
-  // Bar-top glassware, decanters & candelabra.
-  attachProp(counter, 'goblets', [8.1, 1.22, -6.15], 0.3, 1.1);
-  attachProp(counter, 'goblets', [10.2, 1.22, -6.2], -0.4, 1.1);
-  attachProp(counter, 'candles', [9.2, 1.22, -6.25], 0, 0.42);
-  attachProp(counter, 'wine_bottles', [8.6, 1.22, -6.48], 0.15, 1.1);
+  // Bar-top glassware, decanters & candelabra (proportional 1.40x scale).
+  attachProp(counter, 'goblets', [8.1, 1.50, -6.15], 0.3, 0.85);
+  attachProp(counter, 'goblets', [10.2, 1.50, -6.2], -0.4, 0.85);
+  attachProp(counter, 'candles', [9.2, 1.50, -6.25], 0, 0.50);
+  attachProp(counter, 'wine_bottles', [8.6, 1.50, -6.48], 0.15, 1.34);
 
   // Backlit walnut & brass liquor display wall.
-  add(box(3.95, 2.75, 0.22), walnut, 9.2, 2.85, -8.4, counter);
-  for (const y of [1.8, 2.65, 3.5]) {
+  add(box(3.95, 3.1, 0.22), walnut, 9.2, 3.05, -8.4, counter);
+  for (const y of [2.05, 2.95, 3.85]) {
     add(box(3.75, 0.065, 0.55), brass, 9.2, y, -8.1, counter);
     add(box(3.55, 0.035, 0.045), softGlow, 9.2, y + 0.055, -8.02, counter);
-    // Stock each backlit shelf with real Poly Haven liquor bottle rows.
     for (const bx of [7.85, 8.75, 9.65, 10.55]) {
-      attachProp(counter, 'wine_bottles', [bx, y + 0.035, -8.06], 0, 1.22);
+      attachProp(counter, 'wine_bottles', [bx, y + 0.035, -8.06], 0, 1.36);
     }
   }
-  const barLight = new THREE.PointLight(0xffbd73, 28, 9.5, 2);
-  barLight.position.set(9.2, 3.85, -6.3);
+  const barLight = new THREE.PointLight(0xffbd73, 24, 10.5, 2);
+  barLight.position.set(9.2, 4.1, -6.3);
   counter.add(barLight);
   room.add(counter);
 
@@ -471,8 +527,8 @@ export function buildLounge() {
     room.add(sprite);
   };
   for (const side of [-1, 1]) {
-    halo(side * 6.8, 2.55, -6.5, 3.4);
-    for (const z of [-4.2, 4.2]) halo(side * 11.3, 2.75, z, 2.3, 0xffc98a, 0.44);
+    halo(side * 6.8, 2.38, -6.5, 2.2, 0xffcc88, 0.34);
+    for (const z of [-4.4, 4.4]) halo(side * 11.2, 3.25, z, 1.8, 0xffc98a, 0.36);
   }
   halo(9.2, 2.7, -7.9, 4.8, 0xffb970, 0.34);
   halo(0, 0.75, -7.9, 3.0, 0x93c5d5, 0.24);
@@ -483,6 +539,43 @@ export function buildLounge() {
   fill.position.set(-7, 6.5, -8.5);
   room.add(fill);
   return room;
+}
+
+/** Moody abstract Monte Carlo oil-canvas texture for wall gallery frames. */
+function galleryArtMat(seedIdx: number) {
+  const w = 128;
+  const h = 144;
+  const pixels = new Uint8Array(w * h * 4);
+  const palettes: readonly (readonly [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]])[] = [
+    [[14, 28, 34], [194, 152, 86], [96, 34, 38]],
+    [[24, 18, 28], [212, 168, 98], [26, 64, 58]],
+    [[18, 24, 22], [186, 144, 78], [122, 46, 36]],
+  ];
+  const [c0, c1, c2] = palettes[Math.abs(seedIdx) % palettes.length]! ;
+  for (let y = 0; y < h; y++) {
+    const ny = y / h;
+    for (let x = 0; x < w; x++) {
+      const nx = x / w;
+      const horizon = 0.56 + Math.sin(nx * 5.2 + seedIdx * 1.7) * 0.06;
+      const glowBand = Math.exp(-Math.pow((ny - horizon) * 8.5, 2));
+      const stroke = Math.exp(-Math.pow((nx - 0.5 + Math.sin(ny * 4 + seedIdx) * 0.14) * 5, 2)) * 0.45;
+      const vignette = 1 - 0.48 * Math.hypot(nx - 0.5, ny - 0.5);
+      const r = (c0[0] * (1 - glowBand) + c1[0] * glowBand + c2[0] * stroke) * vignette;
+      const g = (c0[1] * (1 - glowBand) + c1[1] * glowBand + c2[1] * stroke) * vignette;
+      const b = (c0[2] * (1 - glowBand) + c1[2] * glowBand + c2[2] * stroke) * vignette;
+      const idx = (y * w + x) * 4;
+      pixels[idx] = Math.max(0, Math.min(255, Math.round(r)));
+      pixels[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      pixels[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      pixels[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(pixels, w, h, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72, metalness: 0.08 });
 }
 
 /** A soft round falloff, computed rather than drawn so it also builds without a DOM. */
@@ -569,18 +662,19 @@ export function buildTableLight() {
   const rig = new THREE.Group();
   rig.name = 'table-light';
 
-  // Primary golden pool spotlight illuminating the emerald felt & seated players.
-  const spot = new THREE.SpotLight(0xffe1b5, 220, 16.5, 0.76, 0.78, 1.85);
-  spot.position.set(0, 9.2, 0.5);
-  spot.target.position.set(0, 1, 0);
+  // Primary warm pool spotlight sculpted over the emerald felt & players (no orange floor glare).
+  const spot = new THREE.SpotLight(0xffe4bc, 155, 16, 0.68, 0.88, 1.85);
+  spot.position.set(0, 8.8, 0.4);
+  spot.target.position.set(0, 1.0, 0);
   rig.add(spot, spot.target);
 
-  // Soft warm chandelier fill light right at the crystal fixture height.
-  const chandelierGlow = new THREE.PointLight(0xffcb80, 26, 13, 1.8);
-  chandelierGlow.position.set(0, 5.4, 0);
+  // Warm chandelier bounce light right at the glowing crystal sconces (visible in POV, Close & Seat).
+  const chandelierGlow = new THREE.PointLight(0xffcb80, 28, 13, 1.8);
+  chandelierGlow.position.set(0, 4.95, 0);
   rig.add(chandelierGlow);
 
-  // Sculpted Poly Haven brass & crystal chandelier suspended cleanly above the poker table.
+  // Sculpted Poly Haven brass & crystal chandelier suspended dramatically above the poker table
+  // (bottom tier at y = 3.98 — clear of 2.48 standing humans, clearly visible in POV & Close views).
   const fixture = new THREE.Group();
   fixture.name = 'grand-chandelier';
   const brassMat = new THREE.MeshStandardMaterial({
@@ -588,8 +682,8 @@ export function buildTableLight() {
     metalness: 0.88,
     roughness: 0.25,
   });
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 2.2, 12), brassMat);
-  rod.position.set(0, 8.1, 0);
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 2.4, 12), brassMat);
+  rod.position.set(0, 7.85, 0);
   fixture.add(rod);
 
   const bulbGlowMap = glowTexture();
@@ -598,26 +692,34 @@ export function buildTableLight() {
       map: bulbGlowMap,
       color: 0xffd28c,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.36,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     }),
   );
-  halo.position.set(0, 5.95, 0);
-  halo.scale.setScalar(3.6);
+  halo.position.set(0, 5.15, 0);
+  halo.scale.setScalar(3.2);
   halo.raycast = () => {};
   fixture.add(halo);
 
   void loadCasinoProp('chandelier').then((prop) => {
     if (!prop) return;
     prop.scale.setScalar(2.35);
-    prop.position.set(0, 6.1, 0);
+    prop.position.set(0, 5.55, 0);
     prop.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
         mesh.castShadow = false;
         mesh.receiveShadow = false;
         mesh.raycast = () => {};
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => {
+          const s = m as THREE.MeshStandardMaterial;
+          if (s && /glass/i.test(s.name || '')) {
+            s.emissive = new THREE.Color(0xffca7a);
+            s.emissiveIntensity = 0.7;
+          }
+        });
       }
     });
     fixture.add(prop);
@@ -644,9 +746,9 @@ export function buildTableLight() {
     geometry,
     new THREE.PointsMaterial({
       color: 0xffe8c4,
-      size: 0.036,
+      size: 0.022,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.16,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     }),

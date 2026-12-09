@@ -195,15 +195,15 @@ export function buildTable(anisotropy = 8) {
     return obj;
   };
 
-  // Mahogany oval table carcass
+  // Mahogany oval table carcass (bottom at y = 0.82 for clean knee/thigh tuck under rail)
   const slab = add(
     new THREE.Mesh(
-      new THREE.CylinderGeometry(1, 0.96, 0.24, 96),
+      new THREE.CylinderGeometry(1, 0.96, 0.20, 96),
       [mahogany, darkMahogany, darkMahogany],
     ),
   );
   slab.scale.set(TABLE_A + 0.14, 1, TABLE_B + 0.14);
-  slab.position.y = FELT_TOP - 0.125;
+  slab.position.y = FELT_TOP - 0.105;
 
   // Polished mahogany racetrack ring inside the leather rail
   const raceShape = new THREE.Shape();
@@ -255,7 +255,7 @@ export function buildTable(anisotropy = 8) {
   surface.position.y = FELT_TOP;
   surface.castShadow = false;
 
-  // Plush tufted espresso leather padded armrest rail
+  // Plush tufted espresso leather padded armrest rail (top at y = 1.19 for natural forearm rest)
   const rail = add(
     new THREE.Mesh(
       new THREE.TubeGeometry(ellipse(TABLE_A, TABLE_B, 0), 160, 0.21, 24, true),
@@ -263,8 +263,8 @@ export function buildTable(anisotropy = 8) {
     ),
   );
   rail.name = 'rail';
-  rail.scale.set(1, 0.62, 1);
-  rail.position.y = FELT_TOP + 0.068;
+  rail.scale.set(1, 0.56, 1);
+  rail.position.y = FELT_TOP + 0.056;
 
   // Double brushed-brass casino molding rings (inner felt edge + outer rail skirt)
   const innerBrass = add(
@@ -289,7 +289,7 @@ export function buildTable(anisotropy = 8) {
       brass,
     ),
   );
-  skirtBrass.position.y = FELT_TOP - 0.22;
+  skirtBrass.position.y = FELT_TOP - 0.19;
 
   // Warm recessed LED amber underglow beneath the rail
   const glow = new THREE.Mesh(
@@ -297,7 +297,7 @@ export function buildTable(anisotropy = 8) {
     new THREE.MeshBasicMaterial({ color: 0xf4c878 }),
   );
   glow.name = 'table-underglow';
-  glow.position.y = FELT_TOP - 0.235;
+  glow.position.y = FELT_TOP - 0.205;
   table.add(glow);
 
   // Dealer bank chip tray along the far edge (clear of all 9 seats and cards)

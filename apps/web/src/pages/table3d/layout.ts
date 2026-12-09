@@ -49,10 +49,11 @@ export function buildChair() {
   add(new THREE.CylinderGeometry(0.065, 0.09, 0.47, 12), brass, 0, 0.27, -0.04);
   add(new THREE.CylinderGeometry(0.35, 0.38, 0.045, 24), brass, 0, 0.025, -0.04);
 
-  const mountArmchair = (prop: THREE.Object3D) => {
-    // ArmChair_01 faces +Z in glTF, grounded at y = 0, native height ~1.065m.
-    prop.scale.set(1.16, 1.15, 1.14);
-    prop.position.set(0, 0, -0.04);
+  const mountChair = (prop: THREE.Object3D) => {
+    // Bespoke Sculta Monte Carlo swivel poker chair: exact cushion top 0.61, backrest 1.21,
+    // low open walnut/brass armrests (0.81) so seated players' arms rest freely on the poker rail.
+    prop.scale.set(1.08, 1.0, 1.06);
+    prop.position.set(0, 0, -0.05);
     prop.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
@@ -63,13 +64,13 @@ export function buildChair() {
     chair.add(prop);
     for (const p of placeholders) p.visible = false;
   };
-  const cached = getCachedCasinoProp('armchair');
+  const cached = getCachedCasinoProp('poker_chair');
   if (cached) {
-    mountArmchair(cached);
+    mountChair(cached);
   } else {
-    void loadCasinoProp('armchair').then((prop) => {
+    void loadCasinoProp('poker_chair').then((prop) => {
       if (!prop || !chair.parent) return;
-      mountArmchair(prop);
+      mountChair(prop);
     });
   }
 

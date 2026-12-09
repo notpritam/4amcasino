@@ -20,7 +20,11 @@ export type CasinoPropName =
   | 'goblets'
   | 'candles'
   | 'clock'
-  | 'coffee_table';
+  | 'coffee_table'
+  | 'poker_chair'
+  | 'floor_lamp'
+  | 'wall_sconce'
+  | 'cocktail_tray';
 
 export interface BoneRest {
   restPos: THREE.Vector3;

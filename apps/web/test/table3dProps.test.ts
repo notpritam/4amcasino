@@ -74,8 +74,8 @@ describe('characters and camera', () => {
 
   it('steps the one camera button through the views that fit where you are', () => {
     const seated = ['Table'] as (typeof CAMERA_VIEWS)[number][];
-    for (let i = 0; i < 4; i++) seated.push(nextCameraView(seated.at(-1)!, false));
-    expect(seated).toEqual(['Table', 'Close', 'Overhead', 'Side', 'Table']);
+    for (let i = 0; i < 5; i++) seated.push(nextCameraView(seated.at(-1)!, false));
+    expect(seated).toEqual(['Table', 'POV', 'Close', 'Overhead', 'Side', 'Table']);
     // away from the table the room views come first, and any view leads back in
     expect(nextCameraView('Side', true)).toBe('Lounge');
     expect(nextCameraView('Lounge', true)).toBe('TV');

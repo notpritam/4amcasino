@@ -44,4 +44,5 @@ license is distributed with the installed package.
 
 - **Human character rigs, skins, outfits, hair, hats, and eyewear** (`apps/web/public/3d/models/human_*.glb`, `apps/web/public/3d/textures/skins/`): Generated via [MPFB2 / MakeHuman](https://static.makehumancommunity.org/mpfb.html) using MakeHuman CC0 system and community packs (`makehuman_system_assets`, `suits01`, `skins01`, `skins02`, `hats01`, `glasses01`, `bodyparts04`, `bodyparts05`) — CC0 1.0 Universal.
 - **Casino furniture, chandelier, props, PBR textures & HDRI environment** (`apps/web/public/3d/models/props/`, `apps/web/public/3d/textures/`, `apps/web/public/3d/env/warm_bar_1k.hdr`): [Poly Haven](https://polyhaven.com/) — CC0 1.0 Universal.
+- **Bespoke 3D casino props** (`apps/web/public/3d/models/props/{poker_chair,floor_lamp,wall_sconce,cocktail_tray}.glb`): Original first-party procedural CAD/mesh assets generated for 4AM Casino via Sculta.
 - **Draco 3D geometry decoder** (`apps/web/public/draco/`): Google Draco (Apache-2.0, bundled via `three`).

@@ -72,6 +72,17 @@ describe('viewer-centred table camera', () => {
       for (let seat = 0; seat < 9; seat++)
         expect(cameraPresetFor(view, seat)).toEqual(cameraPresetFor(view, null));
   });
+  it('frames first-person POV from seated eye level looking across the felt at every seat', () => {
+    for (let seat = 0; seat < 9; seat++) {
+      const home = loungeSeat(seat);
+      const pov = cameraPresetFor('POV', seat);
+      expect(pov.pos[1]).toBeCloseTo(1.94, 2);
+      expect(pov.look).toEqual([0, 1.15, 0]);
+      // Eye position sits slightly inside the seat radius looking toward the centre of the table
+      expect(Math.hypot(pov.pos[0], pov.pos[2])).toBeLessThan(Math.hypot(home.x, home.z));
+      expect(pov.pos[0] * home.x + pov.pos[2] * home.z).toBeGreaterThan(0);
+    }
+  });
   it('has a stable room view while spectating or waiting for a seat', () => {
     for (const seat of [null, -1, 9, 0.5])
       expect(cameraPresetFor('Table', seat)).toEqual({ pos: [0, 6.5, 10.8], look: [0, 0.7, 0] });

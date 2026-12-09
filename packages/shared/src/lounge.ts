@@ -42,7 +42,7 @@ export function isLoungeWalkable(p: LoungePoint): boolean {
   const { x, z } = p;
   if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > 11.2 || Math.abs(z) > 7.5)
     return false;
-  if ((x / 6.3) ** 2 + (z / 4.8) ** 2 < 1) return false;
+  if ((x / 6.0) ** 2 + (z / 4.4) ** 2 < 1) return false;
   if (Math.abs(x) > 7.95 && Math.abs(x) < 10.05 && Math.abs(z) < 2.65) return false;
   if (x > 7.3 && x < 11 && z < -4.9) return false;
   for (const side of [-1, 1])
@@ -56,19 +56,20 @@ export function isLoungeWalkable(p: LoungePoint): boolean {
 
 export function loungeSeat(seat: number) {
   const angle = Math.PI / 2 + (seat / 9) * Math.PI * 2;
-  const x = Math.cos(angle) * 5.65,
-    z = Math.sin(angle) * 4.05;
+  // Pulled right up to the outer poker rail (4.86, 3.21) so knees tuck under and forearms rest on the rail.
+  const x = Math.cos(angle) * 5.22,
+    z = Math.sin(angle) * 3.55;
   return { x, z, yaw: Math.atan2(x, z) + Math.PI };
 }
 
-/** Stand in front, sidestep clear of the cushion, then step into the aisle. */
+/** Scoot back slightly, sidestep clear of the chair, then step into the aisle. */
 export function seatExit(seat: number): LoungePoint[] {
   const home = loungeSeat(seat);
   const at = (right: number, forward: number) => ({
     x: home.x + Math.cos(home.yaw) * right + Math.sin(home.yaw) * forward,
     z: home.z - Math.sin(home.yaw) * right + Math.cos(home.yaw) * forward,
   });
-  return [at(0, 0), at(0, 0.44), at(0.92, 0.44), at(0.92, -1.25)];
+  return [at(0, 0), at(0.76, -0.22), at(0.96, -0.88), at(0.96, -1.65)];
 }
 
 function clearSegment(a: LoungePoint, b: LoungePoint) {

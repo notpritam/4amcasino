@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { TablePotSummary, TableSummary } from '@4am/shared';
 import type { Avatar3D } from './avatar.ts';
 import { buildCharacter, disposeObject, idleCharacter } from './character.ts';
+import { loadCasinoProp } from './assets3d.ts';
 import { posture, walkPose } from './rigPose.ts';
 
 export interface HostPlayerSnap {
@@ -199,14 +200,14 @@ export function buildHostBriefing(input: {
 
 /** Smooth elliptical patrol ring outside all 9 chairs & clear of sofas/bar. */
 const PATROL_WAYPOINTS: ReadonlyArray<{ x: number; z: number; pauseSec: number }> = [
-  { x: 7.2, z: -4.2, pauseSec: 2.8 }, // Cocktail bar pickup
-  { x: 6.9, z: -0.6, pauseSec: 2.2 }, // East VIP aisle
-  { x: 5.5, z: 3.9, pauseSec: 3.0 }, // South-East table overlook
-  { x: 0.4, z: 5.25, pauseSec: 3.4 }, // South promenade (front of table)
-  { x: -5.4, z: 3.9, pauseSec: 2.6 }, // South-West aisle
-  { x: -6.9, z: -0.6, pauseSec: 2.4 }, // West VIP alcove
-  { x: -5.1, z: -4.8, pauseSec: 2.6 }, // North-West skyline overlook
-  { x: 3.8, z: -4.9, pauseSec: 2.2 }, // North-East bar approach
+  { x: 7.1, z: -4.0, pauseSec: 2.8 }, // Cocktail bar pickup
+  { x: 6.5, z: -0.5, pauseSec: 2.2 }, // East VIP aisle
+  { x: 5.2, z: 3.55, pauseSec: 3.0 }, // South-East table overlook
+  { x: 0.5, z: 4.85, pauseSec: 3.4 }, // South promenade (right behind the felt)
+  { x: -5.1, z: 3.55, pauseSec: 2.6 }, // South-West aisle
+  { x: -6.5, z: -0.5, pauseSec: 2.4 }, // West VIP alcove
+  { x: -4.8, z: -4.4, pauseSec: 2.6 }, // North-West skyline overlook
+  { x: 3.6, z: -4.5, pauseSec: 2.2 }, // North-East bar approach
 ];
 
 /** Builds a gleaming brass cocktail tray with two crystal whiskey/martini glasses. */
@@ -388,9 +389,17 @@ export function createCasinoServer(): CasinoServerController {
   root.add(char);
 
   const tray = buildCocktailTray();
+  tray.scale.setScalar(1.14);
+  void loadCasinoProp('cocktail_tray').then((prop) => {
+    if (!prop) return;
+    // Replace procedural fallback with bespoke Sculta brass gallery cocktail tray + crystal glassware.
+    for (const child of [...tray.children]) child.visible = false;
+    prop.scale.setScalar(1.06);
+    tray.add(prop);
+  });
   const _handWorld = new THREE.Vector3();
   // Initial position relative to character until left hand bone loads.
-  tray.position.set(0.32, 1.26, 0.36);
+  tray.position.set(0.36, 1.48, 0.42);
   root.add(tray);
 
   // Floating in-world Messenger speech card above the server's head.
@@ -414,7 +423,7 @@ export function createCasinoServer(): CasinoServerController {
   );
   bubble.name = 'casino-server-bubble';
   bubble.scale.set(2.55, 0.75, 1);
-  bubble.position.set(0, 2.52, 0);
+  bubble.position.set(0, 2.98, 0);
   bubble.renderOrder = 22;
   bubble.userData.casinoServer = true;
   bubble.userData.hideOverhead = true;
@@ -465,7 +474,7 @@ export function createCasinoServer(): CasinoServerController {
       handL.getWorldPosition(_handWorld);
       root.worldToLocal(_handWorld);
       // Keep the cocktail tray perfectly horizontal right above the waiter's left palm!
-      tray.position.set(_handWorld.x, _handWorld.y + 0.06, _handWorld.z + 0.08);
+      tray.position.set(_handWorld.x, _handWorld.y + 0.07, _handWorld.z + 0.09);
       tray.rotation.set(0, 0, 0);
     }
   };
@@ -496,8 +505,8 @@ export function createCasinoServer(): CasinoServerController {
     summonTo(target) {
       // Compute a polite standing point on the outer perimeter near the target seat.
       const angle = Math.atan2(target.z, target.x);
-      const radiusX = 6.35;
-      const radiusZ = 4.95;
+      const radiusX = 6.05;
+      const radiusZ = 4.55;
       summonTarget = {
         x: THREE.MathUtils.clamp(Math.cos(angle) * radiusX, -7.8, 7.8),
         z: THREE.MathUtils.clamp(Math.sin(angle) * radiusZ, -5.2, 5.4),

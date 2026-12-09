@@ -270,35 +270,37 @@ export function syncHumanRig(char: THREE.Group) {
 
   if (holder) {
     const baseFootY = (char.userData.humanBaseY as number | undefined) ?? 0;
-    // Lower pelvis cleanly onto the chair cushion when seated, keep feet grounded when walking.
-    const seatDrop = sitting * 0.32;
-    const seatScoot = sitting * -0.06;
+    // Lower pelvis cleanly onto the chair cushion (y ~ 0.62) when seated; keep soles planted on floor.
+    const isMale = (char.userData.humanLook as ResolvedHumanLook | undefined)?.gender === "male";
+    const seatDrop = sitting * (isMale ? 0.44 : 0.34);
+    const seatScoot = sitting * 0.08;
     const walkBob = (1 - sitting) * (body.position.y - 1.03);
     holder.position.set(0, baseFootY - seatDrop + walkBob, seatScoot);
     holder.scale.y = body.scale.y;
   }
 
-  // Spine & torso split naturally across 3 vertebrae for organic S-curve
-  const bx = body.rotation.x + sitting * 0.06;
+  // Spine & torso: attentive forward poker lean toward the rail & felt
+  const bx = body.rotation.x + sitting * 0.14;
   const by = body.rotation.y;
   const bz = body.rotation.z;
-  setBoneDelta(rig, 'pelvis', bx * 0.12, by * 0.15, bz * 0.12);
-  setBoneDelta(rig, 'spine_01', bx * 0.28, by * 0.25, bz * 0.28);
-  setBoneDelta(rig, 'spine_02', bx * 0.32, by * 0.3, bz * 0.32);
+  setBoneDelta(rig, 'pelvis', bx * 0.1, by * 0.14, bz * 0.12);
+  setBoneDelta(rig, 'spine_01', bx * 0.28, by * 0.26, bz * 0.28);
+  setBoneDelta(rig, 'spine_02', bx * 0.34, by * 0.3, bz * 0.32);
   setBoneDelta(rig, 'spine_03', bx * 0.28, by * 0.3, bz * 0.28);
 
-  // Neck + Head: 35% neck, 65% head for lifelike gaze tracking
-  setBoneDelta(rig, 'neck_01', head.rotation.x * 0.35, head.rotation.y * 0.35, head.rotation.z * 0.35);
-  setBoneDelta(rig, 'head', head.rotation.x * 0.65, head.rotation.y * 0.65, head.rotation.z * 0.65);
+  // Neck + Head: counter-pitch slightly when leaning forward so gaze looks across the felt
+  const neckPitch = head.rotation.x - sitting * 0.06;
+  setBoneDelta(rig, 'neck_01', neckPitch * 0.35, head.rotation.y * 0.35, head.rotation.z * 0.35);
+  setBoneDelta(rig, 'head', neckPitch * 0.65, head.rotation.y * 0.65, head.rotation.z * 0.65);
 
-  // Legs: map virtual hip/knee/ankle cleanly onto anatomical thighs & calves
-  const splay = sitting * 0.09;
-  setBoneDelta(rig, 'thigh_l', legL.rotation.x * 0.94, legL.rotation.y + splay, legL.rotation.z + splay * 0.6);
-  setBoneDelta(rig, 'thigh_r', legR.rotation.x * 0.94, legR.rotation.y - splay, legR.rotation.z - splay * 0.6);
+  // Legs: thighs slope cleanly forward under the poker table overhang, feet planted on the carpet
+  const splay = sitting * 0.03;
+  setBoneDelta(rig, 'thigh_l', legL.rotation.x * 0.94, legL.rotation.y + splay, legL.rotation.z + splay * 0.5);
+  setBoneDelta(rig, 'thigh_r', legR.rotation.x * 0.94, legR.rotation.y - splay, legR.rotation.z - splay * 0.5);
   setBoneDelta(rig, 'calf_l', kneeL.rotation.x * 0.94, 0, 0);
   setBoneDelta(rig, 'calf_r', kneeR.rotation.x * 0.94, 0, 0);
-  setBoneDelta(rig, 'foot_l', footL.rotation.x * 0.6, 0, 0);
-  setBoneDelta(rig, 'foot_r', footR.rotation.x * 0.6, 0, 0);
+  setBoneDelta(rig, 'foot_l', footL.rotation.x * 0.55, 0, 0);
+  setBoneDelta(rig, 'foot_r', footR.rotation.x * 0.55, 0, 0);
 
   // Arms: MPFB game_engine rests in a ~44° A-pose; tuck shoulders down naturally along torso!
   const A_POSE_TUCK = 0.66;
@@ -315,39 +317,43 @@ export function syncHumanRig(char: THREE.Group) {
   if (carryingTray) {
     // Casino Server left arm tucked naturally & forearm bent forward holding the brass cocktail tray.
     setBoneDelta(rig, 'clavicle_l', 0, 0, -0.04);
-    setBoneDelta(rig, 'upperarm_l', -0.18, 0.1, -A_POSE_TUCK - 0.06);
-    setBoneDelta(rig, 'lowerarm_l', -1.38, 0.14, 0.04);
+    setBoneDelta(rig, 'upperarm_l', -0.22, 0.1, -A_POSE_TUCK - 0.06);
+    setBoneDelta(rig, 'lowerarm_l', -1.36, 0.12, 0.04);
     setBoneDelta(rig, 'hand_l', 0.24, 0.0, 0.05);
   } else {
-    // Seated poker posture: elbows relaxed near chair armrests, forearms resting naturally inward over lap/table.
-    const lPitch = THREE.MathUtils.clamp(sitting * -0.24 + lExtraPitch * 0.72, -1.75, 1.1);
-    const lYaw = armL.rotation.y * 0.55 - sitting * 0.28;
-    const lRoll = -A_POSE_TUCK + sitting * 0.04 + armL.rotation.z * 0.65;
-    setBoneDelta(rig, 'clavicle_l', 0, 0, sitting * -0.03);
+    // Mathematically calibrated hands-on-table poker posture:
+    // Elbows rest relaxed beside the rail (y~1.19), forearms angle gently inward over the
+    // padded leather rail (y~1.20), and palms pronate flat-down (95%) onto the rail crest.
+    const baseUaPitch = (char.userData.humanLook as ResolvedHumanLook | undefined)?.gender === 'male' ? -0.18 : -0.24;
+    const lPitch = THREE.MathUtils.clamp(sitting * baseUaPitch + lExtraPitch * 0.72, -1.85, 1.1);
+    const lYaw = armL.rotation.y * 0.55 - sitting * 0.17;
+    const lRoll = -A_POSE_TUCK + sitting * 0.30 + armL.rotation.z * 0.65;
+    setBoneDelta(rig, 'clavicle_l', sitting * -0.05, 0, sitting * -0.02);
     setBoneDelta(rig, 'upperarm_l', lPitch, lYaw, lRoll);
     setBoneDelta(
       rig,
       'lowerarm_l',
-      THREE.MathUtils.clamp(sitting * -0.78 + lExtraElbow * 0.85, -1.85, 0.1),
-      -0.38 * sitting,
-      -0.18 * sitting,
+      THREE.MathUtils.clamp(sitting * -0.56 + lExtraElbow * 0.85, -1.9, 0.1),
+      -0.78 * sitting,
+      -0.10 * sitting,
     );
-    setBoneDelta(rig, 'hand_l', 0.12 * sitting, 0, -0.16 * sitting);
+    setBoneDelta(rig, 'hand_l', 0.28 * sitting, -0.20 * sitting, 0.58 * sitting);
   }
 
-  const rPitch = THREE.MathUtils.clamp(sitting * -0.24 + rExtraPitch * 0.72, -1.75, 1.1);
-  const rYaw = armR.rotation.y * 0.55 + sitting * 0.28;
-  const rRoll = A_POSE_TUCK - sitting * 0.04 + armR.rotation.z * 0.65;
-  setBoneDelta(rig, 'clavicle_r', 0, 0, sitting * 0.03);
+  const baseUaPitchR = (char.userData.humanLook as ResolvedHumanLook | undefined)?.gender === 'male' ? -0.18 : -0.24;
+  const rPitch = THREE.MathUtils.clamp(sitting * baseUaPitchR + rExtraPitch * 0.72, -1.85, 1.1);
+  const rYaw = armR.rotation.y * 0.55 + sitting * 0.17;
+  const rRoll = A_POSE_TUCK - sitting * 0.30 + armR.rotation.z * 0.65;
+  setBoneDelta(rig, 'clavicle_r', sitting * -0.05, 0, sitting * 0.02);
   setBoneDelta(rig, 'upperarm_r', rPitch, rYaw, rRoll);
   setBoneDelta(
     rig,
     'lowerarm_r',
-    THREE.MathUtils.clamp(sitting * -0.78 + rExtraElbow * 0.85, -1.85, 0.1),
-    0.38 * sitting,
-    0.18 * sitting,
+    THREE.MathUtils.clamp(sitting * -0.56 + rExtraElbow * 0.85, -1.9, 0.1),
+    0.78 * sitting,
+    0.10 * sitting,
   );
-  setBoneDelta(rig, 'hand_r', 0.12 * sitting, 0, 0.16 * sitting);
+  setBoneDelta(rig, 'hand_r', 0.28 * sitting, 0.20 * sitting, -0.58 * sitting);
 
   // Relaxed natural finger curl so hands never appear flat/stiff
   for (const side of ['l', 'r'] as const) {
@@ -434,7 +440,7 @@ export function buildCharacter(cfg: Avatar3D, folded = false, seed: number | str
 
   void cloneHumanRig(look.gender).then((rig) => {
     if (!rig || disposed) return;
-    const targetHeight = look.gender === 'male' ? 2.02 : 1.92;
+    const targetHeight = look.gender === 'male' ? 2.48 : 2.34;
     const scale = targetHeight / rig.standingHeight;
     rig.root.scale.setScalar(scale);
     const baseY = -rig.footMinY * scale;

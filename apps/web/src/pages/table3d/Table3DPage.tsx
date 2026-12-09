@@ -211,6 +211,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
   const mySeat = me?.seat ?? null;
   const selectCameraView = (view: CameraView) => {
     boardFocusRef.current = false;
+    cameraViewRef.current = view;
     setCameraView(view);
     const preset = cameraPresetFor(view, mySeat);
     flyRef.current?.(preset.pos, preset.look);
@@ -633,10 +634,20 @@ function Table3DView({ table }: { table: TablePresentation }) {
     let flyLook: THREE.Vector3 | null = null;
     const fly = (pos: [number, number, number], look: [number, number, number]) => {
       cameraPreset = { pos, look };
+      const isPov = cameraViewRef.current === 'POV';
+      const wantFov = isPov ? (camera.aspect < 0.8 ? 72 : 62) : 50;
+      if (camera.fov !== wantFov) {
+        camera.fov = wantFov;
+        camera.updateProjectionMatrix();
+      }
+      controls.minDistance = isPov ? 0.55 : 2.2;
+      controls.maxPolarAngle = isPov ? 1.68 : 1.42;
       flyPos = new THREE.Vector3(...pos);
       flyLook = new THREE.Vector3(...look);
-      const fit = Math.max(1, 1.5 / camera.aspect);
-      flyPos.sub(flyLook).multiplyScalar(Math.min(fit, 2.3)).add(flyLook);
+      if (!isPov) {
+        const fit = Math.max(1, 1.5 / camera.aspect);
+        flyPos.sub(flyLook).multiplyScalar(Math.min(fit, 2.3)).add(flyLook);
+      }
       if (motion.matches) {
         camera.position.copy(flyPos);
         controls.target.copy(flyLook);
@@ -1515,6 +1526,7 @@ function Table3DView({ table }: { table: TablePresentation }) {
         pair.position.set(place.x, 0, place.z);
         pair.rotation.y = place.yaw;
         pair.userData.myCards = true;
+        pair.userData.baseCardPos = [place.x, place.z];
         dynamic.add(pair);
         const turn = dealIndex(mySeatNow, h.buttonSeat, handSeats);
         h.myCards.forEach((cardId, i) => {
@@ -1648,7 +1660,9 @@ function Table3DView({ table }: { table: TablePresentation }) {
       if (document.hidden) return;
       const wasDirty = dirty;
       if (dirty) rebuild();
-      const dt = Math.min(clock.getDelta(), 0.05);
+      const rawDt = clock.getDelta();
+      const dt = Math.min(rawDt, 0.05);
+      const flyDt = Math.min(rawDt, 0.25);
       const t = motion.matches ? 0 : clock.elapsedTime;
       const nowMs = performance.now();
       if (turnRing.visible) {
@@ -1866,9 +1880,12 @@ function Table3DView({ table }: { table: TablePresentation }) {
       }
 
       if (flyPos && flyLook) {
-        camera.position.lerp(flyPos, 1 - Math.exp(-7 * dt));
-        controls.target.lerp(flyLook, 1 - Math.exp(-7 * dt));
+        const k = 1 - Math.exp(-9 * flyDt);
+        camera.position.lerp(flyPos, k);
+        controls.target.lerp(flyLook, k);
         if (camera.position.distanceTo(flyPos) < 0.05) {
+          camera.position.copy(flyPos);
+          controls.target.copy(flyLook);
           flyPos = null;
           flyLook = null;
         }
@@ -1886,10 +1903,40 @@ function Table3DView({ table }: { table: TablePresentation }) {
       const tagMax = narrow ? 112 : 134;
       const pixelScale =
         (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / mount.clientHeight;
+      for (const char of charBySeat.values()) {
+        if (!char.userData.selfChar) continue;
+        const holder = char.userData.humanHolder as THREE.Object3D | undefined;
+        if (!holder) continue;
+        const headY = char.userData.seated ? 1.98 : 2.35;
+        const dist = Math.hypot(
+          camera.position.x - char.position.x,
+          camera.position.y - headY,
+          camera.position.z - char.position.z,
+        );
+        const wantVisible = cameraViewRef.current === 'POV' ? false : dist >= 1.35;
+        if (holder.visible !== wantVisible) {
+          holder.visible = wantVisible;
+          renderRequested = true;
+        }
+      }
+      const inPov = cameraViewRef.current === 'POV';
       dynamic.traverse((object) => {
+        if (object.userData.myCards && Array.isArray(object.userData.baseCardPos)) {
+          const [bx, bz] = object.userData.baseCardPos as [number, number];
+          const wantScale = inPov ? (narrow ? 0.50 : 0.68) : 1;
+          const pull = inPov ? (narrow ? 0.80 : 0.88) : 1;
+          if (Math.abs(object.scale.x - wantScale) > 0.005) {
+            object.scale.setScalar(wantScale);
+            object.position.set(bx * pull, 0, bz * pull);
+            renderRequested = true;
+          }
+        }
         if (object.userData.followActor !== undefined) {
           const actor = charBySeat.get(object.userData.followActor);
-          if (actor) object.position.set(actor.position.x, 2.8, actor.position.z);
+          if (actor) {
+            const tagY = actor.userData.seated ? 2.46 : 2.94;
+            object.position.set(actor.position.x, tagY, actor.position.z);
+          }
         }
         if (object.userData.hideOverhead) object.visible = !overhead;
         if (object.userData.screenLabel) {
@@ -2753,6 +2800,16 @@ function Table3DView({ table }: { table: TablePresentation }) {
             >
               <Camera size={18} />
               <span>{CAMERA_LABELS[cameraView]}</span>
+            </button>
+            <button
+              className={`lounge-button${cameraView === 'POV' ? ' is-active' : ''}`}
+              aria-label={cameraView === 'POV' ? 'Exit first-person POV' : 'First-person POV'}
+              aria-pressed={cameraView === 'POV'}
+              title="Toggle first-person POV"
+              onClick={() => selectCameraView(cameraView === 'POV' ? 'Table' : 'POV')}
+            >
+              <Eye size={18} />
+              <span>{cameraView === 'POV' ? 'Exit POV' : 'POV'}</span>
             </button>
             <button
               className="lounge-button"
